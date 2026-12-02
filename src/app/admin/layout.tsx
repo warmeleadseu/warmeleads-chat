@@ -59,6 +59,7 @@ import {
   redactEmail,
 } from '@/lib/adminAuthDebug';
 import { GlobalComposeButton } from './_components/GlobalComposeButton';
+import { RegioLekPopup } from './_components/RegioLekPopup';
 
 type NavRole = 'superadmin' | 'admin' | 'accountmanager';
 
@@ -696,6 +697,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             {routeAllowed ? children : <RouteBlocked />}
           </div>
         </main>
+        <RegioLekPopup role={user.role} />
       </div>
       </ProspectTerugbelProvider>
     </AdminContext.Provider>
