@@ -2,6 +2,7 @@ import { haversineKm } from './portalDistanceOrigin';
 import { targetCountryAllowsLead } from './targetCountryMatch';
 import { leadMatchesAnyProvinceTarget } from './provinceTargetMatch';
 import { binnenProvincieMarge, effectieveStraal, margeVan } from './provincieDoelMarge';
+import { gebiedAfstandBuitenKm, gebiedMatch, gebiedStraalKm, isGebiedDoel } from './gebied/gebiedMatch';
 import { leadPastInBatchVenster } from './verdeelGrenzen';
 import { wachttijdUren } from './wachttijdKlanten';
 import { teLangGewacht, toegestaanTotNu, volgendeRuimte } from './dagDosering';
@@ -112,6 +113,7 @@ export interface Doelgebied {
   provinces?: string[] | null;
   country?: string | null;
   marge_km?: number | null;
+  geometrie?: unknown;
 }
 
 /**
@@ -146,6 +148,10 @@ export function kleinsteStraalDieDekt(lead: RestLead, doelen: Doelgebied[]): num
   let beste: number | null = null;
   for (const d of doelen) {
     if (!targetCountryAllowsLead(d as { country?: string | null }, lead)) continue;
+    if (isGebiedDoel(d)) {
+      if (gebiedMatch(lead, d).matches) { const r = gebiedStraalKm(d); beste = beste === null ? r : Math.min(beste, r); }
+      continue;
+    }
     if ((d.target_type || 'radius') === 'province') {
       const provs = Array.isArray(d.provinces) ? d.provinces : [];
       const marge = margeVan(d);
@@ -205,6 +211,13 @@ export function afstandBuitenGebied(lead: RestLead, doelen: Doelgebied[]): numbe
 
   for (const d of doelen) {
     if (!targetCountryAllowsLead(d as { country?: string | null }, lead)) continue;
+
+    if (isGebiedDoel(d)) {
+      const buiten = gebiedAfstandBuitenKm(lead, d);
+      if (buiten === 0) return 0;
+      if (buiten != null && (beste === null || buiten < beste)) beste = buiten;
+      continue;
+    }
 
     if ((d.target_type || 'radius') === 'province') {
       const provs = Array.isArray(d.provinces) ? d.provinces : [];

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { gebiedMatch, isGebiedDoel } from './gebied/gebiedMatch';
 import { syncBatchDelivered } from './batchSync';
 import { sendLeadNotification } from './email';
 import { sendNewLeadPush } from './pushNotification';
@@ -31,6 +32,8 @@ type NicheResearchTarget = {
   radius_km: number | null;
   provinces: string[] | null;
   country?: string | null;
+  marge_km?: number | null;
+  geometrie?: unknown;
 };
 
 type NicheLeadGeoInput = {
@@ -73,6 +76,10 @@ export function nicheLeadMatchesCustomerTargets(
   for (const t of targets) {
     if (!targetCountryAllowsLead(t, lead)) continue;
     const kind = t.target_type || 'radius';
+    if (isGebiedDoel(t)) {
+      if (gebiedMatch(lead, t).matches) return true;
+      continue;
+    }
     if (kind === 'province') {
       const provs = Array.isArray(t.provinces) ? t.provinces : [];
       if (provs.length > 0 && leadMatchesAnyProvinceTarget(lead, provs)) {
@@ -153,7 +160,7 @@ export async function tryAssignLeadToNicheResearchBatch(
   const candidateCustomerIds = Array.from(new Set(list.map((b) => b.customer_id)));
   const { data: targetsData } = await supabase
     .from('customer_targets')
-    .select('customer_id, target_type, lat, lng, radius_km, provinces, country, marge_km')
+    .select('*')
     .in('customer_id', candidateCustomerIds)
     .eq('is_active', true);
   const targetsByCustomer = new Map<string, NicheResearchTarget[]>();

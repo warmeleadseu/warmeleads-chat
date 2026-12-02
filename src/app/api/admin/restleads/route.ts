@@ -287,7 +287,7 @@ export async function GET(request: NextRequest) {
 
     const { data: doelen } = await supabase
       .from('customer_targets')
-      .select('customer_id, target_type, lat, lng, radius_km, provinces, country, marge_km')
+      .select('*')
       .in('customer_id', klantIds)
       .eq('is_active', true);
 

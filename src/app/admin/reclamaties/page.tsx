@@ -24,7 +24,7 @@ import { digitsOnlyPhone, phoneSearchDigitVariants } from '@/lib/phoneSearch';
 import { buildReclamatieCsv, reclamatieBestandsnaam } from '@/lib/reclamatieExport';
 
 /** Oordeel over het gebied bij "buiten afgesproken gebied" (zie reclamatieGebied.ts). */
-type GebiedLabel = { status: 'binnen' | 'buiten' | 'buiten_provincie' | 'onbekend'; tekst: string; binnenMarge?: boolean };
+type GebiedLabel = { status: 'binnen' | 'buiten' | 'buiten_provincie' | 'buiten_getekend' | 'onbekend'; tekst: string; binnenMarge?: boolean };
 
 function GebiedChip({ gebied }: { gebied?: GebiedLabel | null }) {
   if (!gebied) return null;

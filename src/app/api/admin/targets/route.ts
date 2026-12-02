@@ -233,6 +233,12 @@ export async function PUT(request: NextRequest) {
     if (!(await adminCanAccessCustomer(admin, owner.customer_id))) return forbidden();
   }
 
+  /* Een getekend gebied gaat alleen via /api/admin/targets/gebied (die stelt het op de server samen). */
+  delete updates.geometrie;
+  delete updates.gebied_bron;
+  delete updates.target_type;
+  delete updates.customer_id;
+
   if ('country' in updates) {
     updates.country = sanitizeCountry(updates.country);
   }

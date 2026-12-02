@@ -36,6 +36,7 @@ import {
   ArrowsRightLeftIcon,
 } from '@heroicons/react/24/outline';
 import { adminFetch } from '@/lib/adminAuth';
+import { DoelgebiedMethode } from '@/components/gebied/DoelgebiedMethode';
 import { openCustomerPortalAsAdmin } from '@/lib/adminOpenPortal';
 import { BatchTargetAreaBadges } from '@/components/admin/BatchTargetAreaBadges';
 import type { CustomerTargetRow } from '@/lib/batchTargetAreas';
@@ -156,8 +157,11 @@ interface Target {
   radius_km: number; is_active: boolean; created_at: string;
   /** Speling bovenop de straal; de verdeling rekent met straal + marge. */
   marge_km?: number | null;
-  target_type: 'radius' | 'province'; provinces: string[];
+  target_type: 'radius' | 'province' | 'gebied'; provinces: string[];
   country: 'NL' | 'BE' | null;
+  /** Alleen bij een getekend gebied. */
+  geometrie?: unknown;
+  gebied_bron?: unknown;
 }
 
 interface LeadFilter {
@@ -2669,11 +2673,17 @@ function TargetsPanel({ customer, onClose, embedded }: { customer: Customer; onC
   };
 
   const existingProvs = new Set(targets.filter(t => t.is_active).flatMap(t => t.provinces || []));
+  /* Getekend gebied actief: de tekening bepaalt, dus geen losse provincies/cirkels toevoegen. */
+  const tekenModus = targets.some(t => t.target_type === 'gebied' && t.is_active);
 
   const contentJSX = (
         <div className={embedded ? 'p-5' : 'flex-1 overflow-y-auto p-5'}>
+          {!loading && (
+            <DoelgebiedMethode customerId={customer.id} klantNaam={customer.name} doelen={targets} onVernieuw={fetchTargets} />
+          )}
+
           {/* Presets */}
-          {!showAdd && (
+          {!showAdd && !tekenModus && (
             <div className="mb-4">
               <p className="mb-2 text-xs font-medium text-slate-500">Snel toevoegen</p>
               <div className="flex flex-wrap gap-2">
@@ -2853,7 +2863,7 @@ function TargetsPanel({ customer, onClose, embedded }: { customer: Customer; onC
                 </button>
               </motion.div>
             </div>
-          ) : (
+          ) : tekenModus ? null : (
             <div className="mb-5 flex gap-2">
               <button onClick={() => { cancelEdit(); setShowAdd('radius'); }} className="inline-flex items-center gap-1.5 rounded-lg bg-button-gradient px-3.5 py-2 text-sm font-bold text-white shadow-sm">
                 <MapPinIcon className="h-4 w-4" /> Plaats + radius
@@ -3041,7 +3051,11 @@ function TargetsPanel({ customer, onClose, embedded }: { customer: Customer; onC
                         <MapPinIcon className="h-4 w-4 shrink-0 text-brand-purple" />
                         <span className="min-w-0 truncate font-semibold text-slate-800">{t.label}</span>
                       </div>
-                      {(t.target_type || 'radius') === 'province' ? (
+                      {t.target_type === 'gebied' ? (
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Getekend op de kaart{Number(t.marge_km) > 0 ? ` · + ${t.marge_km} km marge` : ''}
+                        </p>
+                      ) : (t.target_type || 'radius') === 'province' ? (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {(t.provinces || []).map(p => (
                             <span key={p} className="rounded-md bg-brand-purple/10 px-2 py-0.5 text-[11px] font-medium text-brand-purple">
@@ -3078,11 +3092,13 @@ function TargetsPanel({ customer, onClose, embedded }: { customer: Customer; onC
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1 ml-2">
+                      {t.target_type !== 'gebied' && (
                       <button onClick={() => startEdit(t)}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-blue-50 hover:text-blue-500"
                         title="Bewerken">
                         <PencilSquareIcon className="h-3.5 w-3.5" />
                       </button>
+                      )}
                       <button onClick={() => toggleActive(t)}
                         className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${t.is_active ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>
                         {t.is_active ? 'Actief' : 'Inactief'}

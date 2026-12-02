@@ -2,6 +2,7 @@ import { binnenProvincieMarge, effectieveStraal, margeVan } from './provincieDoe
 import { leadMatchesAnyProvinceTarget } from './provinceTargetMatch';
 import { targetCountryAllowsLead } from './targetCountryMatch';
 import type { GeoTargetRow } from './batchTargets';
+import { gebiedMatch, isGebiedDoel } from './gebied/gebiedMatch';
 
 export type LeadForTargetMatch = {
   lat?: number | null;
@@ -24,7 +25,7 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 export type TargetMatchResult = {
   matches: boolean;
   distance_km: number | null;
-  matched_target_type: 'radius' | 'province' | null;
+  matched_target_type: 'radius' | 'province' | 'gebied' | null;
 };
 
 /**
@@ -46,10 +47,22 @@ export function matchLeadToTargets(
     !Number.isNaN(lead.lng);
 
   let bestDistance: number | null = null;
-  let matchedType: 'radius' | 'province' | null = null;
+  let matchedType: 'radius' | 'province' | 'gebied' | null = null;
 
   for (const t of targets) {
     if (!targetCountryAllowsLead(t as { country?: string | null }, lead)) continue;
+
+    if (isGebiedDoel(t)) {
+      const g = gebiedMatch(lead, t as { geometrie?: unknown; marge_km?: number | null });
+      if (g.matches) {
+        const d = g.distance_km ?? 0;
+        if (bestDistance == null || d < bestDistance) {
+          bestDistance = d;
+          matchedType = 'gebied';
+        }
+      }
+      continue;
+    }
 
     if ((t.target_type || 'radius') === 'province') {
       const provs: string[] = Array.isArray(t.provinces) ? t.provinces : [];

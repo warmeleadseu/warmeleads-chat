@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCustomer, portalUnauthorized } from '@/lib/portalAuth';
+import { gebiedMatch, isGebiedDoel } from '@/lib/gebied/gebiedMatch';
 import { hasPermission, forbidden, PERMISSIONS } from '@/lib/portalPermissions';
 import { createServerClient } from '@/lib/supabase';
 import { leadMatchesAnyProvinceTarget } from '@/lib/provinceTargetMatch';
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
 
   const { data: targets, error } = await supabase
     .from('customer_targets')
-    .select('id, lat, lng, radius_km, label, target_type, provinces')
+    .select('*')
     .eq('customer_id', customer.id)
     .eq('is_active', true);
 
@@ -83,9 +84,14 @@ export async function GET(request: NextRequest) {
     if (offset + take >= PORTAL_TARGETS_MAX_ROWS) partial = true;
   }
 
-  const enriched = (targets || []).map(target => {
+  const enriched = (targets || []).map(volledig => {
+    /* Alleen wat het portaal toont; de getekende bouwstenen blijven intern. */
+    const { gebied_bron: _bron, customer_id: _klant, ...target } = volledig as typeof volledig & { gebied_bron?: unknown };
+    void _bron; void _klant;
     let count = 0;
-    if (target.target_type === 'province') {
+    if (isGebiedDoel(target)) {
+      for (const lead of leadsGeo) if (gebiedMatch(lead, target as { geometrie?: unknown; marge_km?: number | null }).matches) count++;
+    } else if (target.target_type === 'province') {
       const provs: string[] = Array.isArray(target.provinces) ? target.provinces : [];
       for (const lead of leadsGeo) {
         if (leadMatchesAnyProvinceTarget(lead, provs)) count++;
@@ -197,11 +203,14 @@ export async function PUT(request: NextRequest) {
   const supabase = createServerClient();
   const { data: existing } = await supabase
     .from('customer_targets')
-    .select('id, customer_id')
+    .select('id, customer_id, target_type')
     .eq('id', parsed.data.id)
     .maybeSingle();
   if (!existing || existing.customer_id !== session.customer.id) {
     return NextResponse.json({ error: 'Target niet gevonden' }, { status: 404 });
+  }
+  if (isGebiedDoel(existing)) {
+    return NextResponse.json({ error: 'Een getekend gebied wordt door WarmeLeads beheerd. Neem contact op om het aan te passen.' }, { status: 403 });
   }
 
   const updates: Record<string, unknown> = {};
@@ -233,11 +242,14 @@ export async function DELETE(request: NextRequest) {
   const supabase = createServerClient();
   const { data: existing } = await supabase
     .from('customer_targets')
-    .select('customer_id')
+    .select('customer_id, target_type')
     .eq('id', id)
     .maybeSingle();
   if (!existing || existing.customer_id !== session.customer.id) {
     return NextResponse.json({ error: 'Target niet gevonden' }, { status: 404 });
+  }
+  if (isGebiedDoel(existing)) {
+    return NextResponse.json({ error: 'Een getekend gebied wordt door WarmeLeads beheerd. Neem contact op om het aan te passen.' }, { status: 403 });
   }
 
   const { error } = await supabase

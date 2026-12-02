@@ -1,6 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { GebiedKaart } from '@/components/gebied/GebiedKaart';
+import { useKaart } from '@/components/gebied/useKaart';
+import { bboxVan, leesGeometrie } from '@/lib/gebied/geometrie';
 import { useSearchParams } from 'next/navigation';
 import { usePortal } from '../portalContext';
 import { isReverseChargeRate, portalBtwRate, vatTotalSuffix } from '@/lib/invoiceVat';
@@ -81,8 +84,11 @@ interface TargetArea {
   lng: number | null;
   radius_km: number;
   leads_count: number;
-  target_type?: 'radius' | 'province';
+  target_type?: 'radius' | 'province' | 'gebied';
   provinces?: string[];
+  /** Alleen bij een getekend gebied. */
+  geometrie?: unknown;
+  marge_km?: number | null;
 }
 
 interface OrderData {
@@ -815,6 +821,37 @@ function InsightsTab({
 
 /* ─── Tab 3: Mijn Gebieden ─────────────────────────────────── */
 
+/** Een gebied dat WarmeLeads op de kaart heeft getekend: alleen bekijken. */
+function GetekendGebiedKaart({ area }: { area: TargetArea }) {
+  const { kaart, fout } = useKaart();
+  const mp = useMemo(() => leesGeometrie(area.geometrie) ?? [], [area.geometrie]);
+  const focus = useMemo(() => (mp.length ? bboxVan(mp) : null), [mp]);
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-purple/10">
+            <GlobeAltIcon className="h-5 w-5 text-brand-purple" />
+          </div>
+          <div>
+            <p className="font-medium text-slate-900">Uw werkgebied</p>
+            <p className="mt-0.5 text-xs text-slate-500">{area.label}</p>
+          </div>
+        </div>
+        <span className="w-fit rounded-full bg-brand-purple/10 px-2.5 py-1 text-xs font-medium text-brand-purple">{area.leads_count} leads</span>
+      </div>
+      {fout ? (
+        <p className="text-xs text-rose-600">De kaart kon niet worden geladen.</p>
+      ) : !kaart ? (
+        <div className="h-72 animate-pulse rounded-xl bg-slate-100" />
+      ) : (
+        <GebiedKaart kaart={kaart} gebied={mp} focus={focus} className="h-72 sm:h-96" />
+      )}
+      <p className="mt-2 text-[11px] text-slate-400">Groen is het gebied waarin u leads ontvangt. Zoom met het scrollwiel of de knoppen. Aanpassen? Neem contact op met uw accountmanager.</p>
+    </motion.div>
+  );
+}
+
 function AreasTab({
   data,
   loading,
@@ -849,6 +886,7 @@ function AreasTab({
   return (
     <div className="space-y-3">
       {data.map((area) => {
+        if (area.target_type === 'gebied') return <GetekendGebiedKaart key={area.id} area={area} />;
         const isProvince = area.target_type === 'province';
         const radiusPct = isProvince ? 0 : (area.radius_km / maxRadius) * 100;
         return (

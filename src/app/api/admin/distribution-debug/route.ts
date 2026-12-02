@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase';
 import { requireSuperAdmin } from '@/lib/adminAuth';
 import { leadMatchesAnyProvinceTarget } from '@/lib/provinceTargetMatch';
 import { effectieveStraal } from '@/lib/provincieDoelMarge';
+import { gebiedMatch, isGebiedDoel } from '@/lib/gebied/gebiedMatch';
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
       .range(van, tot)),
     alle<{ id: string; customer_id: string; label: string; lat: number; lng: number; radius_km: number; marge_km: number | null; is_active: boolean; target_type: string | null; provinces: string[] | null }>((van, tot) => supabase
       .from('customer_targets')
-      .select('id, customer_id, label, lat, lng, radius_km, marge_km, is_active, target_type, provinces')
+      .select('*')
       .order('id')
       .range(van, tot)),
     alle<{ id: string; name: string; is_active: boolean | null; portal_active: boolean | null }>((van, tot) => supabase
@@ -233,6 +234,10 @@ export async function GET(request: NextRequest) {
       let closestTarget: { label: string; distance: number; radius: number } | null = null;
 
       for (const t of custTargets) {
+        if (isGebiedDoel(t)) {
+          if (gebiedMatch(lead, t as { geometrie?: unknown; marge_km?: number | null }).matches) provinceMatch = { label: t.label };
+          continue;
+        }
         if ((t.target_type || 'radius') === 'province') {
           const provs: string[] = Array.isArray(t.provinces) ? t.provinces : [];
           if (leadMatchesAnyProvinceTarget(lead, provs)) {
@@ -253,7 +258,7 @@ export async function GET(request: NextRequest) {
       if (inRange) {
         const leadAssignCount = leadAssignments.length;
         const matchLabel = provinceMatch
-          ? `Binnen bereik (provincie "${leadProv}" in target "${provinceMatch.label}")`
+          ? `Binnen bereik (${leadProv ? `provincie "${leadProv}" in ` : ''}target "${provinceMatch.label}")`
           : `Binnen bereik (${closestTarget!.distance}km)`;
         let reason: string;
         if (leadAssignCount >= 3) {

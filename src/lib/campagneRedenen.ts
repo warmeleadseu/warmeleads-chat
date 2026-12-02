@@ -1,4 +1,5 @@
 import { matchesAllFilters } from './distribution';
+import { gebiedMatch, isGebiedDoel } from './gebied/gebiedMatch';
 import { leadMatchesAnyProvinceTarget } from './provinceTargetMatch';
 import { binnenProvincieMarge, effectieveStraal, margeVan } from './provincieDoelMarge';
 import { targetCountryAllowsLead } from './targetCountryMatch';
@@ -83,6 +84,10 @@ function binnenGebied(lead: RedenLead, targets: RedenBatch['targets']): boolean 
   const heeftCoords = lead.lat != null && lead.lng != null;
   for (const t of targets) {
     if (!targetCountryAllowsLead(t, lead)) continue;
+    if (isGebiedDoel(t)) {
+      if (gebiedMatch(lead, t).matches) return true;
+      continue;
+    }
     if ((t.target_type || 'radius') === 'province') {
       const provs = Array.isArray(t.provinces) ? t.provinces : [];
       const marge = margeVan(t);

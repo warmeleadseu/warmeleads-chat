@@ -47,6 +47,7 @@
     "nodemailer": "^9.0.3",
     "openai": "^6.38.0",
     "pg": "^8.16.3",
+    "polygon-clipping": "^0.15.7",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-hook-form": "^7.62.0",

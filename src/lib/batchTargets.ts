@@ -16,6 +16,9 @@ export interface GeoTargetRow {
   provinces?: string[] | null;
   country?: string | null;
   is_active?: boolean | null;
+  marge_km?: number | null;
+  /** Alleen bij target_type 'gebied' (klantgebied, getekend op de kaart). */
+  geometrie?: unknown;
 }
 
 // Eenmalige detectie of de `batch_targets`-tabel al bestaat (werkt mét/zonder migratie 144).

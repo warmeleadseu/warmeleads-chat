@@ -2,6 +2,7 @@ import { haversineKm } from './portalDistanceOrigin';
 import { targetCountryAllowsLead } from './targetCountryMatch';
 import { leadMatchesAnyProvinceTarget } from './provinceTargetMatch';
 import { binnenProvincieMarge, margeVan } from './provincieDoelMarge';
+import { gebiedAfstandBuitenKm, isGebiedDoel } from './gebied/gebiedMatch';
 
 /**
  * Bij een reclamatie "buiten afgesproken gebied": hoe ver ligt de lead buiten
@@ -22,6 +23,7 @@ export type GebiedsDoel = {
   provinces?: string[] | null;
   country?: string | null;
   marge_km?: number | null;
+  geometrie?: unknown;
 };
 
 export type GebiedsLead = { lat?: number | null; lng?: number | null; provincie?: string | null; land?: string | null; postcode?: string | null };
@@ -30,6 +32,7 @@ export type GebiedOordeel =
   | { status: 'binnen'; doel: string | null; afstandMiddenKm: number | null }
   | { status: 'buiten'; kmBuiten: number; doel: string | null; straalKm: number; binnenMarge: boolean }
   | { status: 'buiten_provincie'; provincies: string[]; binnenMarge: boolean }
+  | { status: 'buiten_getekend'; kmBuiten: number; doel: string | null; binnenMarge: boolean }
   | { status: 'onbekend'; waarom: string };
 
 const km = (n: number) => Math.round(n * 10) / 10;
@@ -39,10 +42,18 @@ export function beoordeelGebied(lead: GebiedsLead, doelen: GebiedsDoel[]): Gebie
   const heeftCoordinaten = lead.lat != null && lead.lng != null;
 
   let besteStraal: { buiten: number; doel: GebiedsDoel; afstand: number } | null = null;
+  let besteGetekend: { buiten: number; doel: GebiedsDoel } | null = null;
   const provincieDoelen: GebiedsDoel[] = [];
 
   for (const d of doelen) {
     if (!targetCountryAllowsLead(d as { country?: string | null }, lead as never)) continue;
+    if (isGebiedDoel(d)) {
+      /* Het getekende gebied zelf, zonder onze marge (zie boven). */
+      const buiten = gebiedAfstandBuitenKm(lead, { geometrie: d.geometrie, marge_km: 0 });
+      if (buiten === 0) return { status: 'binnen', doel: d.label ?? null, afstandMiddenKm: null };
+      if (buiten != null && (!besteGetekend || buiten < besteGetekend.buiten)) besteGetekend = { buiten, doel: d };
+      continue;
+    }
     if ((d.target_type || 'radius') === 'province') {
       const provs = Array.isArray(d.provinces) ? d.provinces : [];
       if (provs.length === 0) continue;
@@ -68,6 +79,14 @@ export function beoordeelGebied(lead: GebiedsLead, doelen: GebiedsDoel[]): Gebie
       binnenMarge: besteStraal.buiten <= margeVan(besteStraal.doel as { marge_km?: number | null }),
     };
   }
+  if (besteGetekend) {
+    return {
+      status: 'buiten_getekend',
+      kmBuiten: km(besteGetekend.buiten),
+      doel: besteGetekend.doel.label ?? null,
+      binnenMarge: besteGetekend.buiten <= margeVan(besteGetekend.doel as { marge_km?: number | null }),
+    };
+  }
   if (provincieDoelen.length > 0) {
     const provincies = provincieDoelen.flatMap(d => d.provinces ?? []).map(p => p.replace(/^[A-Z]{2}:/, ''));
     const binnenMarge = provincieDoelen.some(d => margeVan(d as { marge_km?: number | null }) > 0
@@ -86,6 +105,8 @@ export function gebiedTekst(o: GebiedOordeel): string {
         : `Binnen het gebied${o.doel ? ` (${o.doel})` : ''}`;
     case 'buiten':
       return `${String(o.kmBuiten).replace('.', ',')} km buiten het gebied (straal ${o.straalKm} km${o.doel ? ` rond ${o.doel}` : ''})${o.binnenMarge ? ', binnen onze marge' : ''}`;
+    case 'buiten_getekend':
+      return `${String(o.kmBuiten).replace('.', ',')} km buiten het getekende gebied${o.binnenMarge ? ', binnen onze marge' : ''}`;
     case 'buiten_provincie':
       return `Buiten de afgesproken provincie (${o.provincies.join(', ')})${o.binnenMarge ? ', binnen onze marge' : ''}`;
     default:

@@ -10,6 +10,7 @@ import { leadMatchesAnyProvinceTarget } from './provinceTargetMatch';
 import { targetCountryAllowsLead } from './targetCountryMatch';
 import { kiesMedewerker, type Keuze, type Medewerker, type Tellingen, type ToewijsRegels } from './agentKeuze';
 import { binnenProvincieMarge, effectieveStraal, margeVan } from './provincieDoelMarge';
+import { gebiedMatch, gebiedStraalKm, isGebiedDoel } from './gebied/gebiedMatch';
 import { isPipelineFifoHeadBatch, orderPipelineBatchesFifo } from './pipelineBatchFifo';
 import {
   TARGET_AVG_ASSIGNMENTS,
@@ -757,6 +758,14 @@ export async function distributeLead(
     let bestMatch: { radius: number; distance: number } | null = null;
     for (const t of custTargets) {
       if (!targetCountryAllowsLead(t as { country?: string | null }, fullLead)) continue;
+      if (isGebiedDoel(t)) {
+        const g = gebiedMatch(lead, t as { geometrie?: unknown; marge_km?: number | null });
+        if (g.matches) {
+          const straal = gebiedStraalKm(t as { geometrie?: unknown });
+          if (!bestMatch || straal < bestMatch.radius) bestMatch = { radius: straal, distance: g.distance_km ?? 0 };
+        }
+        continue;
+      }
       if ((t.target_type || 'radius') === 'province') {
         const provs: string[] = Array.isArray(t.provinces) ? t.provinces : [];
         const marge = margeVan(t as { marge_km?: number | null });
@@ -1324,6 +1333,10 @@ export async function backfillBatch(
     let inRange = false;
     for (const t of targets) {
       if (!targetCountryAllowsLead(t as { country?: string | null }, lead)) continue;
+      if (isGebiedDoel(t)) {
+        if (gebiedMatch(lead, t as { geometrie?: unknown; marge_km?: number | null }).matches) inRange = true;
+        continue;
+      }
       if ((t.target_type || 'radius') === 'province') {
         const provs: string[] = Array.isArray(t.provinces) ? t.provinces : [];
         if (provs.length > 0 && leadMatchesAnyProvinceTarget(lead, provs)) inRange = true;
