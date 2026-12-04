@@ -22,6 +22,7 @@ import { adminFetch } from '@/lib/adminAuth';
 import { useAdmin } from '../adminContext';
 import { digitsOnlyPhone, phoneSearchDigitVariants } from '@/lib/phoneSearch';
 import { buildReclamatieCsv, reclamatieBestandsnaam } from '@/lib/reclamatieExport';
+import { leesSituatie } from '@/lib/reclamatieSituaties';
 
 /** Oordeel over het gebied bij "buiten afgesproken gebied" (zie reclamatieGebied.ts). */
 type GebiedLabel = { status: 'binnen' | 'buiten' | 'buiten_provincie' | 'buiten_getekend' | 'onbekend'; tekst: string; binnenMarge?: boolean };
@@ -402,6 +403,11 @@ export default function AdminReclamatiesPage() {
                       {new Date(r.created_at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}
                     </p>
                   </div>
+                  {leesSituatie(r.description)?.binnenVoorwaarden === false && (
+                    <span className="mt-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      Buiten voorwaarden, toch ingediend
+                    </span>
+                  )}
                   {r.description && (
                     <p className="mt-2 line-clamp-2 text-xs text-slate-400">{r.description}</p>
                   )}
@@ -475,6 +481,12 @@ export default function AdminReclamatiesPage() {
                     <p className="text-xs text-slate-500">Reden</p>
                     <p className="text-sm font-medium text-slate-900">{REASON_LABELS[selected.reason] || selected.reason}</p>
                   </div>
+                  {leesSituatie(selected.description)?.binnenVoorwaarden === false && (
+                    <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                      De klant kreeg te zien dat deze situatie niet onder de reclamatievoorwaarden valt (artikel 4.6) en heeft
+                      toch ingediend. Afwijzen past bij de voorwaarden; goedkeuren is coulance.
+                    </p>
+                  )}
                   {selected.description && (
                     <div>
                       <p className="text-xs text-slate-500">Toelichting klant</p>

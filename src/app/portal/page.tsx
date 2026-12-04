@@ -78,6 +78,17 @@ import { momentLabel } from '@/lib/terugbellen';
 import BookAppointmentModal from './agenda/BookAppointmentModal';
 import { leadRowToAppointmentPrefill } from '@/lib/leadAppointmentPrefill';
 import { RECLAMATION_REASONS, RECLAMATION_STATUS_MAP, reclamationReasonLabel } from './_constants/reclamaties';
+import {
+  SITUATIES,
+  POGINGEN,
+  TIPS_BUITEN_VOORWAARDEN,
+  MIN_TOELICHTING_BUITEN_VOORWAARDEN,
+  genoegPogingen,
+  kanIndienen,
+  maakToelichting,
+  vindSituatie,
+  type Pogingen,
+} from '@/lib/reclamatieSituaties';
 import { ReclamatieUitkomst } from './_components/ReclamatieUitkomst';
 
 function WhatsAppIcon({ className }: { className?: string }) {
@@ -3711,14 +3722,25 @@ function LeadReclamation({ leadId, showToast }: { leadId: string; showToast: (m:
   const [blockReason, setBlockReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
+  const [situatieKey, setSituatieKey] = useState<string | null>(null);
+  const [pogingen, setPogingen] = useState<Pogingen | null>(null);
   const [description, setDescription] = useState('');
+  const [tochIndienen, setTochIndienen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const situatie = vindSituatie(situatieKey);
+
+  const kies = (key: string) => {
+    setSituatieKey(key);
+    setPogingen(null);
+    setTochIndienen(false);
+  };
 
   useEffect(() => {
     setLoading(true);
     setOpen(false);
-    setReason('');
+    setSituatieKey(null);
+    setPogingen(null);
+    setTochIndienen(false);
     setDescription('');
     portalFetch(`/api/portal/reclamations?lead_id=${leadId}`)
       .then(async r => {
@@ -3741,12 +3763,16 @@ function LeadReclamation({ leadId, showToast }: { leadId: string; showToast: (m:
   }, [leadId]);
 
   const submit = async () => {
-    if (!reason) { showToast('Selecteer een reden'); return; }
+    if (!situatie || !kanIndienen(situatie, { pogingen, toelichting: description })) { showToast('Vul eerst in wat er aan de hand is'); return; }
     setSubmitting(true);
     try {
       const res = await portalFetch('/api/portal/reclamations', {
         method: 'POST',
-        body: JSON.stringify({ lead_id: leadId, reason, description: description || undefined }),
+        body: JSON.stringify({
+          lead_id: leadId,
+          reason: situatie.reden,
+          description: maakToelichting(situatie, { pogingen, toelichting: description }),
+        }),
       });
       if (res.ok) {
         const d = await res.json();
@@ -3827,33 +3853,105 @@ function LeadReclamation({ leadId, showToast }: { leadId: string; showToast: (m:
             </button>
           </div>
           <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-500">Reden</label>
-              <div className="relative">
-                <select value={reason} onChange={(e) => setReason(e.target.value)}
-                  className="w-full appearance-none rounded-lg border border-red-200 bg-white px-3 py-2 pr-8 text-sm text-slate-700 outline-none focus:border-red-300 focus:ring-1 focus:ring-red-200">
-                  <option value="">Selecteer een reden...</option>
-                  {RECLAMATION_REASONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-                </select>
-                <ChevronDownIcon className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <fieldset>
+              <legend className="mb-1.5 block text-[11px] font-medium text-slate-500">Wat is er aan de hand?</legend>
+              <div className="space-y-1.5">
+                {SITUATIES.map(sit => {
+                  const gekozen = situatieKey === sit.key;
+                  return (
+                    <label
+                      key={sit.key}
+                      className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                        gekozen ? 'border-red-300 bg-white text-slate-800 ring-1 ring-red-200' : 'border-red-100 bg-white/70 text-slate-600 hover:border-red-200 hover:bg-white'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={`reclamatie-situatie-${leadId}`}
+                        checked={gekozen}
+                        onChange={() => kies(sit.key)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
+                      />
+                      <span className="leading-snug">{sit.label}</span>
+                    </label>
+                  );
+                })}
               </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-500">Toelichting <span className="text-slate-300">(optioneel)</span></label>
-              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2}
-                placeholder="Omschrijf kort het probleem..."
-                className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-red-300 focus:ring-1 focus:ring-red-200" />
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => setOpen(false)}
-                className="flex-1 rounded-lg border border-slate-200 bg-white py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                Annuleren
-              </button>
-              <button onClick={submit} disabled={submitting || !reason}
-                className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-50">
-                {submitting ? 'Indienen...' : 'Indienen'}
-              </button>
-            </div>
+            </fieldset>
+
+            {situatie?.vraagPogingen && (
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-slate-500">Hoe vaak heb je gebeld?</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {POGINGEN.map(p => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPogingen(p)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                        pogingen === p ? 'border-red-300 bg-white text-red-700 ring-1 ring-red-200' : 'border-red-100 bg-white/70 text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+                {pogingen && !genoegPogingen(pogingen) && (
+                  <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+                    Tip: probeer het nog eens op een ander dagdeel, of stuur een WhatsApp. Bij twijfel bellen wij de lead zelf na;
+                    neemt die gewoon op, dan wordt de reclamatie afgewezen.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {situatie && !situatie.binnenVoorwaarden && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
+                <p className="font-semibold">Dit valt niet onder de reclamatievoorwaarden</p>
+                <p className="mt-1">
+                  Een reclamatie kan bij een onjuist of onbereikbaar telefoonnummer, een dubbele lead binnen een maand of een lead
+                  buiten je afgesproken gebied (artikel 4.6 van de algemene voorwaarden). Een lead die geen interesse heeft, al
+                  geholpen is of niet bij je aanbod past, wordt daarom in principe afgewezen. Wat wél helpt:
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                  {TIPS_BUITEN_VOORWAARDEN.map(t => <li key={t}>{t}</li>)}
+                </ul>
+                {!tochIndienen && (
+                  <button type="button" onClick={() => setTochIndienen(true)} className="mt-2 font-medium text-amber-900 underline underline-offset-2 hover:text-amber-700">
+                    Toch indienen ter beoordeling
+                  </button>
+                )}
+              </div>
+            )}
+
+            {situatie && (situatie.binnenVoorwaarden || tochIndienen) && (
+              <>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Toelichting{' '}
+                    {situatie.binnenVoorwaarden
+                      ? <span className="text-slate-300">(optioneel)</span>
+                      : <span className="text-slate-400">(verplicht: waarom zou deze lead toch vergoed moeten worden?)</span>}
+                  </label>
+                  <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2}
+                    placeholder={situatie.hint ?? 'Omschrijf kort wat je hebt meegemaakt...'}
+                    className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-red-300 focus:ring-1 focus:ring-red-200" />
+                  {!situatie.binnenVoorwaarden && description.trim().length < MIN_TOELICHTING_BUITEN_VOORWAARDEN && (
+                    <p className="mt-1 text-[10px] text-slate-400">Minimaal {MIN_TOELICHTING_BUITEN_VOORWAARDEN} tekens.</p>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setOpen(false)}
+                    className="flex-1 rounded-lg border border-slate-200 bg-white py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">
+                    Annuleren
+                  </button>
+                  <button onClick={submit} disabled={submitting || !kanIndienen(situatie, { pogingen, toelichting: description })}
+                    className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-50">
+                    {submitting ? 'Indienen...' : situatie.binnenVoorwaarden ? 'Indienen' : 'Toch indienen'}
+                  </button>
+                </div>
+              </>
+            )}
             <p className="text-[10px] leading-relaxed text-slate-400">
               Reclamaties worden binnen 2 werkdagen beoordeeld. Bij goedkeuring wordt de lead niet in rekening gebracht.
             </p>
