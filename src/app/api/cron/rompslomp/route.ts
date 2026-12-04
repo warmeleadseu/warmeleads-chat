@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
         'De facturen uit Rompslomp konden niet worden opgehaald',
         `<p style="font-size:14px;color:#334155;line-height:1.6">De nachtelijke ronde die de verkoopfacturen uit Rompslomp ophaalt, is mislukt. Nieuwe facturen ontbreken dan in de omzet.</p>
          <p style="font-size:13px;color:#475569">Melding: ${escHtml(tekst).slice(0, 300)}</p>
-         <p style="font-size:14px;color:#334155;line-height:1.6">${sleutel ? 'Waarschijnlijk is de API-sleutel ingetrokken of verlopen. Maak in Rompslomp een nieuwe aan en zet die in Vercel als ROMPSLOMP_API_TOKEN.' : 'De ronde draait elke nacht opnieuw.'}</p>`,
+         <p style="font-size:14px;color:#334155;line-height:1.6">${sleutel ? 'Rompslomp weigert de API-token. Een Rompslomp-token verloopt niet vanzelf: hij is in Rompslomp verwijderd, of het account erachter heeft geen toegang meer. Maak in Rompslomp (Mijn account → Mijn API tokens) een nieuwe aan en plak die bij Externe omzet → Rompslomp → Token vervangen. Daar wordt hij eerst getest.' : 'De ronde draait elke nacht opnieuw.'}</p>`,
         { fout: tekst.slice(0, 300) },
       ).catch(e => console.error('[cron/rompslomp] alarm mislukt', e));
     }

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { deelIn, VANAF, type RompslompFactuur, type Voorstel, type WlBatch } from './rompslomp';
+import { ADMINISTRATIES, ROMPSLOMP_API, bewaarRompslompStatus, haalRompslompToken } from './rompslompToken';
 
 /**
  * Haalt de verkoopfacturen uit Rompslomp op en zet ze in externe_omzet
@@ -11,11 +12,8 @@ import { deelIn, VANAF, type RompslompFactuur, type Voorstel, type WlBatch } fro
  * dezelfde token maar is een ander bedrijf.
  */
 
-export const ADMINISTRATIES = [
-  { id: 99334194, naam: 'WarmeLeads.eu' },
-  { id: 864709919, naam: 'Warme Thuisbatterij Leads' },
-];
-const API = 'https://api.rompslomp.nl/api/v1';
+export { ADMINISTRATIES };
+const API = ROMPSLOMP_API;
 
 export class RompslompFout extends Error {}
 
@@ -78,10 +76,19 @@ export type SyncUitkomst = {
 };
 
 export async function synchroniseerRompslomp(supabase: SupabaseClient, opties: { proef?: boolean } = {}): Promise<SyncUitkomst> {
-  const token = process.env.ROMPSLOMP_API_TOKEN?.trim();
-  if (!token) throw new RompslompFout('ROMPSLOMP_API_TOKEN staat nog niet in de omgeving (Vercel)');
+  const { token, bron } = await haalRompslompToken(supabase);
+  if (!token) throw new RompslompFout('Er is nog geen Rompslomp-token ingesteld. Zet er een bij Externe omzet.');
 
-  const perAdministratie = await Promise.all(ADMINISTRATIES.map(async a => ({ a, facturen: await haalFacturen(token, a.id) })));
+  let perAdministratie: { a: (typeof ADMINISTRATIES)[number]; facturen: RompslompFactuur[] }[];
+  try {
+    perAdministratie = await Promise.all(ADMINISTRATIES.map(async a => ({ a, facturen: await haalFacturen(token, a.id) })));
+  } catch (err) {
+    /* Bijhouden voor het scherm, zodat een kapotte token meteen opvalt. */
+    if (!opties.proef) {
+      await bewaarRompslompStatus(supabase, { ok: false, op: new Date().toISOString(), fout: err instanceof Error ? err.message : String(err), bron }).catch(() => {});
+    }
+    throw err;
+  }
   const administratieVan = new Map<string, string>();
   for (const { a, facturen } of perAdministratie) for (const f of facturen) administratieVan.set(String(f.id), a.naam);
   const [batches, klanten] = await Promise.all([laadBatches(supabase), laadKlanten(supabase)]);
@@ -127,5 +134,6 @@ export async function synchroniseerRompslomp(supabase: SupabaseClient, opties: {
     if (error) throw new Error(`opslaan: ${error.message}`);
     nieuw += Math.min(200, nieuwe.length - i);
   }
+  await bewaarRompslompStatus(supabase, { ok: true, op: new Date().toISOString(), fout: null, bron }).catch(() => {});
   return { ...samenvatting, nieuw, bijgewerkt };
 }

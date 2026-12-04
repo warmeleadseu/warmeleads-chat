@@ -139,9 +139,96 @@ function Formulier({ klanten, bewerk, onKlaar }: { klanten: Klant[]; bewerk: Rij
   );
 }
 
+type RompslompTokenStatus = {
+  bron: 'database' | 'vercel' | 'geen';
+  token_bijgewerkt_op: string | null;
+  laatste_ronde: { ok: boolean; op: string; fout?: string | null } | null;
+};
+
+const tijdNl = (iso: string) => new Date(iso).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Superadmin: de Rompslomp-token zelf vervangen. Hij wordt eerst getest. */
+function RompslompToken({ status, onOpgeslagen }: { status: RompslompTokenStatus | null; onOpgeslagen: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [token, setToken] = useState('');
+  const [bezig, setBezig] = useState(false);
+  const [fout, setFout] = useState<string | null>(null);
+  const [gelukt, setGelukt] = useState(false);
+
+  const opslaan = async () => {
+    setBezig(true);
+    setFout(null);
+    try {
+      const res = await adminFetch('/api/admin/externe-omzet/rompslomp/token', { method: 'POST', body: JSON.stringify({ token }) });
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) { setFout(d.error ?? 'Opslaan mislukt'); return; }
+      setToken('');
+      setOpen(false);
+      setGelukt(true);
+      onOpgeslagen();
+    } finally {
+      setBezig(false);
+    }
+  };
+
+  const ronde = status?.laatste_ronde;
+  return (
+    <div className="mt-2 space-y-1 text-xs">
+      {ronde && (
+        <p className={ronde.ok ? 'text-slate-500' : 'font-medium text-red-600'}>
+          {ronde.ok ? `Laatste ophaalronde gelukt: ${tijdNl(ronde.op)}` : `Laatste ophaalronde mislukt (${tijdNl(ronde.op)}): ${ronde.fout ?? 'onbekende fout'}`}
+        </p>
+      )}
+      {status && (
+        <p className="text-slate-400">
+          Token: {status.bron === 'database'
+            ? `ingesteld via dit scherm${status.token_bijgewerkt_op ? ` op ${tijdNl(status.token_bijgewerkt_op)}` : ''}`
+            : status.bron === 'vercel' ? 'uit Vercel' : 'nog niet ingesteld'}
+          {' · '}
+          <button type="button" onClick={() => { setOpen(o => !o); setFout(null); setGelukt(false); }} className="font-medium text-brand-purple hover:underline">
+            Token vervangen
+          </button>
+        </p>
+      )}
+      {gelukt && <p className="text-emerald-700">Nieuwe token getest en opgeslagen. Klik op &quot;Nu ophalen&quot; om het meteen te proberen.</p>}
+      {open && (
+        <div className="mt-2 max-w-xl space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <p className="text-slate-600">
+            Maak in Rompslomp een token aan via <strong>Mijn account → Mijn API tokens</strong>, onder een account dat blijft bestaan en
+            toegang heeft tot WarmeLeads.eu en Warme Thuisbatterij Leads. Geef hem een naam als &quot;WarmeLeads koppeling – niet verwijderen&quot;.
+            Hij wordt eerst getest; pas als Rompslomp hem accepteert, vervangt hij de oude.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="password"
+              autoComplete="off"
+              value={token}
+              onChange={e => setToken(e.target.value)}
+              placeholder="Plak hier de nieuwe token"
+              className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand-purple/50"
+            />
+            <button type="button" disabled={bezig || token.trim().length < 20} onClick={() => void opslaan()} className="h-9 rounded-lg bg-brand-purple px-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
+              {bezig ? 'Testen…' : 'Testen en opslaan'}
+            </button>
+          </div>
+          {fout && <p className="text-red-600">{fout}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Rompslomp({ onKlaar }: { onKlaar: () => void }) {
   const [bezig, setBezig] = useState(false);
   const [melding, setMelding] = useState<{ ok: boolean; tekst: string } | null>(null);
+  const [tokenStatus, setTokenStatus] = useState<RompslompTokenStatus | null>(null);
+  const laadStatus = useCallback(async () => {
+    try {
+      const res = await adminFetch('/api/admin/externe-omzet/rompslomp/token');
+      if (res.ok) setTokenStatus((await res.json()) as RompslompTokenStatus);
+    } catch { /* geen status: dan tonen we niets */ }
+  }, []);
+  useEffect(() => { void laadStatus(); }, [laadStatus]);
   const ophalen = async () => {
     setBezig(true);
     setMelding(null);
@@ -153,6 +240,7 @@ function Rompslomp({ onKlaar }: { onKlaar: () => void }) {
       onKlaar();
     } finally {
       setBezig(false);
+      void laadStatus();
     }
   };
   return (
@@ -164,6 +252,7 @@ function Rompslomp({ onKlaar }: { onKlaar: () => void }) {
           en niet als ze als batch al in WarmeLeads staan of over afspraken gaan. Zet een factuur hieronder aan of uit; die keuze blijft staan.
         </p>
         {melding && <p className={`mt-1 text-sm ${melding.ok ? 'text-emerald-700' : 'text-red-600'}`}>{melding.tekst}</p>}
+        <RompslompToken status={tokenStatus} onOpgeslagen={() => void laadStatus()} />
       </div>
       <button type="button" disabled={bezig} onClick={() => void ophalen()} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
         <ArrowPathIcon className={`h-4 w-4 ${bezig ? 'animate-spin' : ''}`} /> {bezig ? 'Ophalen...' : 'Nu ophalen'}
