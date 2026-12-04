@@ -310,6 +310,7 @@ export async function POST(request: NextRequest) {
 
   const leadById = new Map((leadRows || []).map(l => [l.id, l]));
   let insertedCount = 0;
+  const nieuweAssignmentIds: string[] = [];
   const blockedOnAssign: string[] = [];
   const usedBatchIds = new Set<string>();
 
@@ -330,6 +331,7 @@ export async function POST(request: NextRequest) {
     });
     if (result.ok) {
       insertedCount++;
+      nieuweAssignmentIds.push(result.assignmentId);
       await logLeadActivity(supabase, {
         leadId,
         customerId: customer.id,
@@ -370,5 +372,8 @@ export async function POST(request: NextRequest) {
     total: leadIds.length,
     pipeline_batch_id: fallbackBatchId,
     customer_name: customer.name,
+    customer_id: customer.id,
+    /* Zodat een superadmin deze ronde direct kan terugdraaien. */
+    assignment_ids: nieuweAssignmentIds,
   });
 }

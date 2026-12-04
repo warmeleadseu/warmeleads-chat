@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdmin, unauthorized, forbidden } from '@/lib/adminAuth';
 import { createServerClient } from '@/lib/supabase';
 import { adminCanAccessCustomer } from '@/lib/permissions';
-import { syncBatchDelivered } from '@/lib/batchSync';
+import { koppelToewijzingenLos } from '@/lib/loskoppelen';
 
 export async function POST(request: NextRequest) {
   const admin = await verifyAdmin(request);
@@ -65,48 +65,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ deleted: 0 });
   }
 
-  const assignmentIds = assignmentsToDelete.map(a => a.id);
-  const affectedBatchIds = [...new Set(
-    assignmentsToDelete.map(a => a.batch_id).filter((id): id is string => id !== null)
-  )];
-  const affectedLeadIds = assignmentsToDelete.map(a => a.lead_id);
-
-  // Delete assignments in chunks of 100 to stay within Supabase limits
-  const chunkSize = 100;
-  for (let i = 0; i < assignmentIds.length; i += chunkSize) {
-    const chunk = assignmentIds.slice(i, i + chunkSize);
-    const { error } = await supabase
-      .from('lead_assignments')
-      .delete()
-      .in('id', chunk);
-
-    if (error) {
-      return NextResponse.json({
-        error: `Verwijderen mislukt bij batch ${Math.floor(i / chunkSize) + 1}: ${error.message}`,
-        deleted: i,
-      }, { status: 500 });
-    }
+  try {
+    const res = await koppelToewijzingenLos(supabase, {
+      customerId: customer_id,
+      assignmentIds: assignmentsToDelete.map(a => a.id),
+      admin: { id: admin.id, name: admin.name },
+    });
+    return NextResponse.json(res);
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Loskoppelen mislukt' }, { status: 500 });
   }
-
-  // Also clear legacy leads.customer_id for these leads
-  if (affectedLeadIds.length > 0) {
-    for (let i = 0; i < affectedLeadIds.length; i += chunkSize) {
-      const chunk = affectedLeadIds.slice(i, i + chunkSize);
-      await supabase
-        .from('leads')
-        .update({ customer_id: null })
-        .eq('customer_id', customer_id)
-        .in('id', chunk);
-    }
-  }
-
-  // Sync all affected batches so leads_delivered and status are correct
-  for (const batchId of affectedBatchIds) {
-    await syncBatchDelivered(supabase, batchId);
-  }
-
-  return NextResponse.json({
-    deleted: assignmentsToDelete.length,
-    batches_synced: affectedBatchIds.length,
-  });
 }

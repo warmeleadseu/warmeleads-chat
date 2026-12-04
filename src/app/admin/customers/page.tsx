@@ -59,6 +59,7 @@ import DirectLeverenBlok from './DirectLeverenBlok';
 import DoorlopendBlok from './DoorlopendBlok';
 import { CreateBatchPanel } from '../batches/batchFormulier';
 import { LEAD_STATUS_LABELS, LEAD_STATUS_VALUES } from '@/lib/leadStatuses';
+import { groepeerBulkRondes, type BulkRonde } from '@/lib/bulkRondes';
 
 interface Customer {
   id: string; name: string; contact_person: string; email: string; phone: string;
@@ -3497,6 +3498,7 @@ interface AssignedLead {
   assignment_id: string;
   batch_id: string | null;
   assigned_at: string;
+  wervingsdatum: string | null;
 }
 
 const ASSIGNMENT_STATUS_COLORS: Record<string, string> = {
@@ -3533,6 +3535,9 @@ function LeadManagerPanel({ customer, onClose, embedded, onCountsChanged }: {
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [showReassign, setShowReassign] = useState(false);
   const [reassignScope, setReassignScope] = useState<'selected' | 'filtered'>('selected');
+  const { user: adminUser } = useAdmin();
+  const isSuperadmin = adminUser.role === 'superadmin';
+  const [rondesOpen, setRondesOpen] = useState(false);
   const lastChecked = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
@@ -3562,6 +3567,7 @@ function LeadManagerPanel({ customer, onClose, embedded, onCountsChanged }: {
             assignment_id: String(a.id || ''),
             batch_id: (a.batch_id as string | null) || null,
             assigned_at: String(a.assigned_at || ''),
+            wervingsdatum: (lead.wervingsdatum as string | null) || null,
           };
         });
         setLeads(mapped);
@@ -3802,6 +3808,57 @@ function LeadManagerPanel({ customer, onClose, embedded, onCountsChanged }: {
     setBusy(false);
   };
 
+  /* Superadmin: een hele bulkronde terugdraaien. */
+  const bulkRondes = useMemo(
+    () => (isSuperadmin
+      ? groepeerBulkRondes(leads.map(l => ({
+        assignment_id: l.assignment_id,
+        lead_id: l.id,
+        source: l.source,
+        assigned_at: l.assigned_at,
+        status: l.status,
+        wervingsdatum: l.wervingsdatum,
+      })))
+      : []),
+    [leads, isSuperadmin],
+  );
+
+  const selecteerRonde = (r: BulkRonde) => {
+    setSelected(new Set(r.lead_ids));
+    showToast(`${r.aantal} lead${r.aantal === 1 ? '' : 's'} van deze ronde geselecteerd`);
+  };
+
+  const draaiRondeTerug = async (r: BulkRonde) => {
+    const wanneer = new Date(r.start).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const bewerkt = r.aantalBewerkt > 0
+      ? `\n\nLet op: ${r.aantalBewerkt} van deze leads heeft de klant al opgepakt (status is niet meer "nieuw").`
+      : '';
+    const vraag = `Bulktoewijzing van ${wanneer} terugdraaien? ${r.aantal} lead${r.aantal === 1 ? '' : 's'} verdwijnen uit het portaal van ${customer.name}.${bewerkt}`;
+    if (r.aantal > 50 || r.aantalBewerkt > 0) {
+      if (prompt(`${vraag}\n\nTyp "BEVESTIG" om door te gaan.`) !== 'BEVESTIG') return;
+    } else if (!confirm(vraag)) return;
+
+    setBusy(true);
+    try {
+      const res = await adminFetch('/api/admin/assignments/terugdraaien', {
+        method: 'POST',
+        body: JSON.stringify({ customer_id: customer.id, assignment_ids: r.assignment_ids, reden: `Bulkronde van ${wanneer} teruggedraaid` }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(`${d.deleted} lead${d.deleted !== 1 ? 's' : ''} teruggedraaid`);
+        setSelected(new Set());
+        fetchLeads();
+        fetchBatches();
+      } else {
+        showToast(d.error || 'Terugdraaien mislukt', 'error');
+      }
+    } catch {
+      showToast('Er ging iets mis', 'error');
+    }
+    setBusy(false);
+  };
+
   const openReassign = (scope: 'selected' | 'filtered') => {
     if (scope === 'selected' && selected.size === 0) return;
     if (scope === 'filtered' && filtered.length === 0) return;
@@ -3813,6 +3870,47 @@ function LeadManagerPanel({ customer, onClose, embedded, onCountsChanged }: {
     <div className={embedded ? 'relative' : 'flex flex-1 flex-col overflow-hidden'}>
       {/* Filters */}
       <div className={`${embedded ? '' : 'shrink-0 border-b border-slate-100'} space-y-2 px-5 py-3`}>
+        {isSuperadmin && bulkRondes.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/60">
+            <button
+              type="button"
+              onClick={() => setRondesOpen(o => !o)}
+              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-amber-900"
+            >
+              <span>Bulktoewijzingen laatste 30 dagen ({bulkRondes.length}) · terugdraaien</span>
+              <ChevronDownIcon className={`h-4 w-4 shrink-0 transition ${rondesOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {rondesOpen && (
+              <ul className="divide-y divide-amber-100 border-t border-amber-200">
+                {bulkRondes.map(r => {
+                  const wanneer = new Date(r.start).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+                  const fmt = (d: string) => new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' });
+                  return (
+                    <li key={r.sleutel} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 text-xs text-slate-700">
+                        <p className="font-semibold text-slate-900">
+                          {wanneer} · {r.aantal} lead{r.aantal === 1 ? '' : 's'} · {r.source === 'bulk_export' ? 'Bulkexport' : 'Handmatig toegewezen'}
+                        </p>
+                        <p className="text-slate-500">
+                          {r.oudsteWerving ? `Geworven ${fmt(r.oudsteWerving)} – ${fmt(r.nieuwsteWerving ?? r.oudsteWerving)}` : 'Wervingsdatum onbekend'}
+                          {r.aantalBewerkt > 0 && <span className="ml-1 font-medium text-amber-700">· {r.aantalBewerkt} al opgepakt door klant</span>}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button type="button" onClick={() => selecteerRonde(r)} disabled={busy} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                          Selecteer
+                        </button>
+                        <button type="button" onClick={() => void draaiRondeTerug(r)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50">
+                          <ArrowPathIcon className="h-3.5 w-3.5" /> Terugdraaien
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
         <div className="relative">
           <MagnifyingGlassIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input

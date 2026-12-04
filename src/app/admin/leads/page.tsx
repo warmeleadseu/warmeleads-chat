@@ -276,10 +276,36 @@ export default function LeadsCRMPage() {
   const [bulkAssignModalKey, setBulkAssignModalKey] = useState(0);
   const [bulkAssignInitialScope, setBulkAssignInitialScope] = useState<'selected' | 'all_filtered'>('selected');
   const [bulkAssignFeedback, setBulkAssignFeedback] = useState<
-    | { kind: 'success'; assigned: number; skipped: number; blocked: number; total: number; customerName: string }
+    | { kind: 'success'; assigned: number; skipped: number; blocked: number; total: number; customerName: string; customerId: string; assignmentIds: string[] }
     | { kind: 'error'; message: string }
     | null
   >(null);
+
+  const { user: adminUser } = useAdmin();
+  const isSuperadmin = adminUser.role === 'superadmin';
+  const [bulkOngedaanBezig, setBulkOngedaanBezig] = useState(false);
+  const maakBulkAssignOngedaan = async () => {
+    const fb = bulkAssignFeedback;
+    if (!fb || fb.kind !== 'success' || fb.assignmentIds.length === 0) return;
+    const n = fb.assignmentIds.length;
+    if (!confirm(`${n} zojuist toegewezen lead${n === 1 ? '' : 's'} weer weghalen bij ${fb.customerName}?`)) return;
+    setBulkOngedaanBezig(true);
+    try {
+      const res = await adminFetch('/api/admin/assignments/terugdraaien', {
+        method: 'POST',
+        body: JSON.stringify({ customer_id: fb.customerId, assignment_ids: fb.assignmentIds, reden: 'Direct na toewijzen ongedaan gemaakt' }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Ongedaan maken mislukt');
+      alert(`Ongedaan gemaakt: ${d.deleted} lead${d.deleted === 1 ? '' : 's'} weer weggehaald bij ${fb.customerName}.`);
+      setBulkAssignFeedback(null);
+      fetchLeads();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Ongedaan maken mislukt');
+    } finally {
+      setBulkOngedaanBezig(false);
+    }
+  };
 
   /* Alle filters in één handeling opruimen. Sortering, rijen per pagina en de
      aangevinkte leads blijven staan: dat zijn geen filters maar weergave en
@@ -717,6 +743,16 @@ export default function LeadsCRMPage() {
                     <> · <span className="opacity-80">{bulkAssignFeedback.blocked.toLocaleString('nl-NL')} geblokkeerd door guardrails</span></>
                   )}
                 </p>
+                {isSuperadmin && bulkAssignFeedback.assignmentIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void maakBulkAssignOngedaan()}
+                    disabled={bulkOngedaanBezig}
+                    className="shrink-0 rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {bulkOngedaanBezig ? 'Bezig…' : 'Ongedaan maken'}
+                  </button>
+                )}
                 <button onClick={() => setBulkAssignFeedback(null)} className={`ml-3 shrink-0 ${bulkAssignFeedback.assigned > 0 ? 'text-emerald-400 hover:text-emerald-600' : 'text-amber-400 hover:text-amber-600'}`}><XMarkIcon className="h-4 w-4" /></button>
               </div>
             ) : (
@@ -1351,10 +1387,15 @@ export default function LeadsCRMPage() {
                 blocked: result.blocked_guardrails ?? 0,
                 total: result.total,
                 customerName: result.customer_name,
+                customerId: result.customer_id,
+                assignmentIds: result.assignment_ids,
               });
               setSelected(new Set());
               fetchLeads();
-              setTimeout(() => setBulkAssignFeedback(null), 9000);
+              /* Met een ongedaan-knop blijft de melding staan tot je hem sluit. */
+              if (!(isSuperadmin && result.assignment_ids.length > 0)) {
+                setTimeout(() => setBulkAssignFeedback(null), 9000);
+              }
             }}
             onError={(message) => {
               setBulkAssignFeedback({ kind: 'error', message });
@@ -2133,6 +2174,8 @@ type BulkAssignResult = {
   blocked_guardrails?: number;
   total: number;
   customer_name: string;
+  customer_id: string;
+  assignment_ids: string[];
 };
 
 function BulkAssignModal({
@@ -2260,6 +2303,10 @@ function BulkAssignModal({
         blocked_guardrails: blocked,
         total,
         customer_name: name,
+        customer_id: customerId,
+        assignment_ids: Array.isArray(d.assignment_ids)
+          ? d.assignment_ids.filter((x: unknown): x is string => typeof x === 'string')
+          : [],
       });
       onClose();
     } catch (err: unknown) {
