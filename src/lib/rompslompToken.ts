@@ -85,5 +85,6 @@ export async function leesRompslompStatus(supabase: SupabaseClient): Promise<Rom
   try { return JSON.parse(String(data.value)) as RompslompStatus; } catch { return null; }
 }
 
-/** Sleutels die niet via het algemene instellingenscherm mogen worden gezet. */
-export const BESCHERMDE_INSTELLINGEN = [TOKEN_SLEUTEL, STATUS_SLEUTEL];
+/** Sleutels die niet via het algemene instellingenscherm mogen worden gezet
+ *  (ook de menutelling van src/lib/navGebruik.ts). */
+export const BESCHERMDE_INSTELLINGEN = [TOKEN_SLEUTEL, STATUS_SLEUTEL, 'admin_nav_gebruik'];

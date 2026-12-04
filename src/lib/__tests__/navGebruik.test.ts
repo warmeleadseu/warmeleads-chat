@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { leesNavTellingen, navItemVoorPad, sorteerNav, telNavBezoek } from '../navGebruik';
+import { describe, expect, it } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { NAV_SLEUTEL, navItemVoorPad, parseTellingen, sorteerNav, verhoogNavTelling } from '../navGebruik';
 
 const items = [
   '/admin', '/admin/leads', '/admin/reclamaties', '/admin/restleads',
@@ -36,24 +37,61 @@ describe('navItemVoorPad', () => {
   });
 });
 
-describe('tellingen in de browser', () => {
-  const opslag = new Map<string, string>();
-  beforeEach(() => {
-    opslag.clear();
-    (globalThis as { localStorage?: unknown }).localStorage = {
-      getItem: (k: string) => opslag.get(k) ?? null,
-      setItem: (k: string, v: string) => { opslag.set(k, v); },
-    };
+describe('parseTellingen', () => {
+  it('neemt alleen geldige paden en getallen over', () => {
+    expect(parseTellingen('{"/admin/batches":4,"/admin/x":"veel","https://kwaad":9,"/admin/y":-1}')).toEqual({ '/admin/batches': 4 });
+    expect(parseTellingen('geen json')).toEqual({});
+    expect(parseTellingen(null)).toEqual({});
+    expect(parseTellingen({ '/admin/winst': 2.7 })).toEqual({ '/admin/winst': 2 });
+  });
+});
+
+/* app_settings met één rij; update slaagt alleen als de oude waarde klopt. */
+function nepDb(begin: string | null, botsingen = 0) {
+  let waarde = begin;
+  let teBotsen = botsingen;
+  const db = {
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: waarde === null ? null : { value: waarde } }) }) }),
+      insert: async (r: { value: string }) => {
+        if (waarde !== null) return { error: { message: 'bestaat al' } };
+        waarde = r.value;
+        return { error: null };
+      },
+      update: (r: { value: string }) => ({
+        eq: () => ({
+          eq: (_k: string, oud: string) => ({
+            select: async () => {
+              if (teBotsen > 0) { teBotsen--; waarde = JSON.stringify({ ...JSON.parse(waarde!), '/admin/winst': 1 }); return { data: [], error: null }; }
+              if (oud !== waarde) return { data: [], error: null };
+              waarde = r.value;
+              return { data: [{ key: NAV_SLEUTEL }], error: null };
+            },
+          }),
+        }),
+      }),
+    }),
+  } as unknown as SupabaseClient;
+  return { db, waarde: () => (waarde === null ? null : JSON.parse(waarde)) };
+}
+
+describe('verhoogNavTelling', () => {
+  it('maakt de telling aan en telt op', async () => {
+    const n = nepDb(null);
+    expect(await verhoogNavTelling(n.db, '/admin/batches')).toBe(true);
+    expect(await verhoogNavTelling(n.db, '/admin/batches')).toBe(true);
+    expect(n.waarde()).toEqual({ '/admin/batches': 2 });
   });
 
-  it('telt per gebruiker en negeert rommel', () => {
-    telNavBezoek('u1', '/admin/batches');
-    telNavBezoek('u1', '/admin/batches');
-    telNavBezoek('u2', '/admin/customers');
-    expect(leesNavTellingen('u1')).toEqual({ '/admin/batches': 2 });
-    opslag.set('wl-admin-nav-gebruik:u3', '{"/admin/x":"veel","/admin/y":3}');
-    expect(leesNavTellingen('u3')).toEqual({ '/admin/y': 3 });
-    opslag.set('wl-admin-nav-gebruik:u4', 'geen json');
-    expect(leesNavTellingen('u4')).toEqual({});
+  it('probeert opnieuw als iemand anders tegelijk telde, zonder diens klik te verliezen', async () => {
+    const n = nepDb('{"/admin/batches":1}', 1);
+    expect(await verhoogNavTelling(n.db, '/admin/batches')).toBe(true);
+    expect(n.waarde()).toEqual({ '/admin/batches': 2, '/admin/winst': 1 });
+  });
+
+  it('weigert vreemde paden', async () => {
+    const n = nepDb(null);
+    expect(await verhoogNavTelling(n.db, '/elders')).toBe(false);
+    expect(n.waarde()).toBeNull();
   });
 });

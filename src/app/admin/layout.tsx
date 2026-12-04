@@ -60,7 +60,7 @@ import {
 } from '@/lib/adminAuthDebug';
 import { GlobalComposeButton } from './_components/GlobalComposeButton';
 import { RegioLekPopup } from './_components/RegioLekPopup';
-import { leesNavTellingen, navItemVoorPad, sorteerNav, telNavBezoek } from '@/lib/navGebruik';
+import { navItemVoorPad, parseTellingen, sorteerNav } from '@/lib/navGebruik';
 
 type NavRole = 'superadmin' | 'admin' | 'accountmanager';
 
@@ -73,8 +73,8 @@ type NavItem = {
 };
 
 /* Standaardvolgorde. In het menu staan Dashboard, Leads CRM, Reclamaties en
-   Restleads vast bovenaan; de rest sorteert per gebruiker op hoe vaak het
-   wordt geopend (zie src/lib/navGebruik.ts). */
+   Restleads vast bovenaan; de rest sorteert op hoe vaak het door het hele
+   team wordt geopend (zie src/lib/navGebruik.ts). */
 const NAV: NavItem[] = [
   { label: 'Dashboard', href: '/admin', icon: HomeIcon, roles: ['superadmin', 'admin', 'accountmanager'] },
   { label: 'Leads CRM', href: '/admin/leads', icon: ChartBarSquareIcon, roles: ['superadmin', 'admin', 'accountmanager'] },
@@ -118,6 +118,8 @@ const NAV: NavItem[] = [
   { label: 'Testpanel', href: '/admin/testpanel', icon: BeakerIcon, roles: ['superadmin'] },
   { label: 'Gebruikers', href: '/admin/users', icon: UsersIcon, roles: ['superadmin'] },
 ];
+
+const NAV_CACHE = 'wl-admin-nav-volgorde';
 
 const ROLE_BADGE: Record<string, { label: string; className: string }> = {
   superadmin: { label: 'Superadmin', className: 'bg-brand-purple/20 text-brand-purple' },
@@ -494,18 +496,36 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const [navVolgorde, setNavVolgorde] = useState<NavItem[] | null>(null);
 
   /* Menuvolgorde één keer per sessie bepalen, zodat het menu niet verspringt
-     terwijl je klikt. Nieuwe tellingen tellen mee bij de volgende keer laden. */
+     terwijl je klikt. De tellingen zijn gezamenlijk (hele team, alle
+     apparaten). De laatst bekende volgorde staat in de browser, zodat het
+     menu meteen goed staat; daarna halen we de actuele telling op. */
   useEffect(() => {
     if (!user) { setNavVolgorde(null); return; }
     const zichtbaar = NAV.filter(item => item.roles.includes(user.role as NavRole));
-    setNavVolgorde(sorteerNav(zichtbaar, leesNavTellingen(user.id)));
+    try {
+      const cache = localStorage.getItem(NAV_CACHE);
+      if (cache) setNavVolgorde(sorteerNav(zichtbaar, parseTellingen(cache)));
+    } catch { /* geen opslag */ }
+    let weg = false;
+    void (async () => {
+      try {
+        const res = await adminFetch('/api/admin/nav-gebruik');
+        if (!res.ok || weg) return;
+        const tellingen = parseTellingen(((await res.json()) as { tellingen?: unknown }).tellingen);
+        if (weg) return;
+        setNavVolgorde(sorteerNav(zichtbaar, tellingen));
+        try { localStorage.setItem(NAV_CACHE, JSON.stringify(tellingen)); } catch { /* geen opslag */ }
+      } catch { /* dan blijft de standaardvolgorde */ }
+    })();
+    return () => { weg = true; };
   }, [user]);
 
-  /* Elk geopend menu-item telt één keer per bezoek. */
+  /* Elk geopend menu-onderdeel telt één keer per bezoek. */
   useEffect(() => {
     if (!user) return;
     const href = navItemVoorPad(NAV.map(n => n.href), pathname);
-    if (href) telNavBezoek(user.id, href);
+    if (!href) return;
+    void adminFetch('/api/admin/nav-gebruik', { method: 'POST', body: JSON.stringify({ href }) }).catch(() => undefined);
   }, [user, pathname]);
 
   useEffect(() => {
