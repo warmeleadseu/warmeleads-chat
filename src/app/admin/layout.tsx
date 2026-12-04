@@ -60,16 +60,22 @@ import {
 } from '@/lib/adminAuthDebug';
 import { GlobalComposeButton } from './_components/GlobalComposeButton';
 import { RegioLekPopup } from './_components/RegioLekPopup';
+import { leesNavTellingen, navItemVoorPad, sorteerNav, telNavBezoek } from '@/lib/navGebruik';
 
 type NavRole = 'superadmin' | 'admin' | 'accountmanager';
 
-const NAV: {
+type NavItem = {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: boolean;
   roles: NavRole[];
-}[] = [
+};
+
+/* Standaardvolgorde. In het menu staan Dashboard, Leads CRM, Reclamaties en
+   Restleads vast bovenaan; de rest sorteert per gebruiker op hoe vaak het
+   wordt geopend (zie src/lib/navGebruik.ts). */
+const NAV: NavItem[] = [
   { label: 'Dashboard', href: '/admin', icon: HomeIcon, roles: ['superadmin', 'admin', 'accountmanager'] },
   { label: 'Leads CRM', href: '/admin/leads', icon: ChartBarSquareIcon, roles: ['superadmin', 'admin', 'accountmanager'] },
   { label: 'Reclamaties', href: '/admin/reclamaties', icon: FlagIcon, badge: true, roles: ['superadmin', 'admin', 'accountmanager'] },
@@ -255,19 +261,21 @@ function LoginScreen({ onLogin }: { onLogin: (u: AdminUser) => void }) {
 
 function Sidebar({
   user,
+  nav,
   onLogout,
   pendingReclamations,
   pendingTasks,
   restleads,
 }: {
   user: AdminUser;
+  nav: NavItem[];
   onLogout: () => void;
   pendingReclamations: number;
   pendingTasks: number;
   restleads: number;
 }) {
   const pathname = usePathname();
-  const visibleNav = NAV.filter(item => item.roles.includes(user.role as NavRole));
+  const visibleNav = nav;
   const rb = ROLE_BADGE[user.role] || ROLE_BADGE.admin;
 
   return (
@@ -346,12 +354,14 @@ function Sidebar({
 
 function MobileHeader({
   user,
+  nav,
   onLogout,
   pendingReclamations,
   pendingTasks,
   restleads,
 }: {
   user: AdminUser;
+  nav: NavItem[];
   onLogout: () => void;
   pendingReclamations: number;
   pendingTasks: number;
@@ -401,7 +411,7 @@ function MobileHeader({
                   <button onClick={() => setOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-lg text-white/50 active:bg-white/10"><XMarkIcon className="h-5 w-5" /></button>
                 </div>
                 <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-                  {NAV.filter(item => item.roles.includes(user.role as NavRole)).map((item) => {
+                  {nav.map((item) => {
                     const active = item.href === '/admin' ? pathname === '/admin' : pathname.startsWith(item.href);
                     return (
                       <Link
@@ -481,6 +491,22 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const [pendingReclamations, setPendingReclamations] = useState(0);
   const [pendingTasks, setPendingTasks] = useState(0);
   const [restleads, setRestleads] = useState(0);
+  const [navVolgorde, setNavVolgorde] = useState<NavItem[] | null>(null);
+
+  /* Menuvolgorde één keer per sessie bepalen, zodat het menu niet verspringt
+     terwijl je klikt. Nieuwe tellingen tellen mee bij de volgende keer laden. */
+  useEffect(() => {
+    if (!user) { setNavVolgorde(null); return; }
+    const zichtbaar = NAV.filter(item => item.roles.includes(user.role as NavRole));
+    setNavVolgorde(sorteerNav(zichtbaar, leesNavTellingen(user.id)));
+  }, [user]);
+
+  /* Elk geopend menu-item telt één keer per bezoek. */
+  useEffect(() => {
+    if (!user) return;
+    const href = navItemVoorPad(NAV.map(n => n.href), pathname);
+    if (href) telNavBezoek(user.id, href);
+  }, [user, pathname]);
 
   useEffect(() => {
     try {
@@ -670,6 +696,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   const isLive = pathname === '/admin/live';
   const userRole = user.role as NavRole;
+  const nav = navVolgorde ?? NAV.filter(item => item.roles.includes(userRole));
   const matchedNav = NAV.find(item =>
     item.href === '/admin' ? pathname === '/admin' : pathname.startsWith(item.href),
   );
@@ -690,8 +717,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     <AdminContext.Provider value={{ user, logout: handleLogout }}>
       <ProspectTerugbelProvider adminId={user.id}>
       <div className="min-h-screen bg-slate-50">
-        <Sidebar user={user} onLogout={handleLogout} pendingReclamations={pendingReclamations} pendingTasks={pendingTasks} restleads={restleads} />
-        <MobileHeader user={user} onLogout={handleLogout} pendingReclamations={pendingReclamations} pendingTasks={pendingTasks} restleads={restleads} />
+        <Sidebar user={user} nav={nav} onLogout={handleLogout} pendingReclamations={pendingReclamations} pendingTasks={pendingTasks} restleads={restleads} />
+        <MobileHeader user={user} nav={nav} onLogout={handleLogout} pendingReclamations={pendingReclamations} pendingTasks={pendingTasks} restleads={restleads} />
         <main className="min-w-0 lg:pl-60">
           <div className="mx-auto max-w-7xl overflow-x-clip px-4 py-6 sm:px-6 lg:px-8">
             {routeAllowed ? children : <RouteBlocked />}
