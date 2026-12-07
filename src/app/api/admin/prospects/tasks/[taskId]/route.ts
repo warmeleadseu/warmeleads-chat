@@ -5,18 +5,36 @@ import { logAudit } from '@/lib/audit';
 import { isAccountManagerScope } from '@/lib/prospects';
 import { seintjeKolomOntbreekt, taakWijzigingen, zonderSeintje } from '@/lib/prospectTerugbellen';
 
+type GeladenTaak = Record<string, unknown> & {
+  prospect: { id: string; account_manager_id: string | null } | null;
+  customer?: { id: string; account_manager_id: string | null } | null;
+  prospect_id: string | null;
+  customer_id?: string | null;
+  assigned_to_admin_id?: string | null;
+};
+
+/* Een taak hoort bij een prospect of (migratie 207) bij een klant. */
 async function loadTask(supabase: ReturnType<typeof createServerClient>, taskId: string) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('prospect_tasks')
-    .select('*, prospect:prospects!inner(id, account_manager_id)')
+    .select('*, prospect:prospects(id, account_manager_id), customer:customers(id, account_manager_id)')
     .eq('id', taskId)
-    .single();
-  return data as
-    | (Record<string, unknown> & {
-        prospect: { id: string; account_manager_id: string | null };
-        prospect_id: string;
-      })
-    | null;
+    .maybeSingle();
+  if (!error) return data as GeladenTaak | null;
+  /* Zonder migratie 207 bestaat de koppeling met klanten nog niet. */
+  const { data: oud } = await supabase
+    .from('prospect_tasks')
+    .select('*, prospect:prospects(id, account_manager_id)')
+    .eq('id', taskId)
+    .maybeSingle();
+  return oud as GeladenTaak | null;
+}
+
+/** Een accountmanager mag taken van eigen prospects en klanten, en wat aan hem is toegewezen. */
+function magTaak(adminId: string, task: GeladenTaak): boolean {
+  return task.prospect?.account_manager_id === adminId
+    || task.customer?.account_manager_id === adminId
+    || task.assigned_to_admin_id === adminId;
 }
 
 export async function PATCH(request: NextRequest, props: { params: Promise<{ taskId: string }> }) {
@@ -42,7 +60,7 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ tas
   const task = await loadTask(supabase, params.taskId);
   if (!task) return NextResponse.json({ error: 'Taak niet gevonden' }, { status: 404 });
 
-  if (isAccountManagerScope(admin) && task.prospect.account_manager_id !== admin.id) {
+  if (isAccountManagerScope(admin) && !magTaak(admin.id, task)) {
     return forbidden();
   }
 
@@ -83,7 +101,7 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ tas
   }
 
   if (body.completed === true) {
-    await supabase.from('prospect_activities').insert({
+    if (task.prospect_id) await supabase.from('prospect_activities').insert({
       prospect_id: task.prospect_id,
       admin_user_id: admin.id,
       type: 'task_completed',
@@ -97,7 +115,7 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ tas
       action: 'prospect_task.completed',
       entityType: 'prospect_task',
       entityId: data.id,
-      details: { prospect_id: task.prospect_id, title: task.title },
+      details: { prospect_id: task.prospect_id, customer_id: task.customer_id ?? null, title: task.title },
     });
   } else if (Object.keys(updates).length > 0) {
     logAudit({
@@ -122,7 +140,7 @@ export async function DELETE(request: NextRequest, props: { params: Promise<{ ta
   const task = await loadTask(supabase, params.taskId);
   if (!task) return NextResponse.json({ error: 'Taak niet gevonden' }, { status: 404 });
 
-  if (isAccountManagerScope(admin) && task.prospect.account_manager_id !== admin.id) {
+  if (isAccountManagerScope(admin) && !magTaak(admin.id, task)) {
     return forbidden();
   }
 

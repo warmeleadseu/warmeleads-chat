@@ -13,7 +13,9 @@ import {
   ChevronRightIcon,
   ClipboardDocumentListIcon,
   ClockIcon,
+  LinkIcon,
   ListBulletIcon,
+  PhoneIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from '@heroicons/react/24/outline';
@@ -25,6 +27,7 @@ import {
   type ProspectStatus,
 } from '@/lib/prospects';
 import { StatusBadge } from '../_components/StatusBadge';
+import { KLANT_TAAK_LABELS, type KlantTaakBron } from '@/lib/klantTaken';
 
 type Tab = 'tasks' | 'agenda' | 'activities';
 type TaskBucket = 'overdue' | 'today' | 'this_week' | 'later' | 'no_date';
@@ -36,9 +39,22 @@ interface ProspectRef {
   status: ProspectStatus;
 }
 
+interface KlantRef {
+  id: string;
+  name: string;
+  contact_person: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
 interface TaskRow {
   id: string;
-  prospect_id: string;
+  prospect_id: string | null;
+  /* Klanttaak (migratie 207): hoort bij een klant in plaats van een prospect. */
+  customer_id?: string | null;
+  customer?: KlantRef | KlantRef[] | null;
+  bron?: string | null;
+  herbestel_url?: string | null;
   type: string;
   title: string;
   description: string | null;
@@ -46,7 +62,7 @@ interface TaskRow {
   completed_at: string | null;
   assigned_to_admin_id: string | null;
   created_at: string;
-  prospect: ProspectRef;
+  prospect: ProspectRef | null;
   bucket: TaskBucket;
   assignee_name: string | null;
 }
@@ -94,6 +110,20 @@ const TYPE_STYLE: Record<string, string> = {
   meeting: 'bg-emerald-100 text-emerald-700',
   followup: 'bg-amber-100 text-amber-700',
 };
+
+function klantVan(t: TaskRow): KlantRef | null {
+  if (!t.customer_id) return null;
+  return (Array.isArray(t.customer) ? t.customer[0] : t.customer) ?? null;
+}
+
+/** Waar een taak naartoe linkt: de klant of de prospect. */
+function taakLink(t: TaskRow): string {
+  return t.customer_id ? `/admin/customers?open=${t.customer_id}` : `/admin/prospects?id=${t.prospect_id}`;
+}
+
+function taakNaam(t: TaskRow): string {
+  return t.customer_id ? klantVan(t)?.name || 'Klant' : t.prospect?.company_name || 'Prospect';
+}
 
 function startOfWeek(date: Date): Date {
   const d = new Date(date);
@@ -517,7 +547,7 @@ export default function ProspectTasksOverviewPage() {
                       <th className="px-4 py-3">Deadline</th>
                       <th className="px-4 py-3">Type</th>
                       <th className="px-4 py-3">Taak</th>
-                      <th className="px-4 py-3">Prospect</th>
+                      <th className="px-4 py-3">Prospect / klant</th>
                       <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3">Toegewezen</th>
                       <th className="px-4 py-3 text-right">Actie</th>
@@ -560,20 +590,35 @@ export default function ProspectTasksOverviewPage() {
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <Link
-                              href={`/admin/prospects?id=${t.prospect_id}`}
-                              className="font-medium text-brand-purple hover:underline"
-                            >
-                              {t.prospect?.company_name || 'Prospect'}
+                            <Link href={taakLink(t)} className="font-medium text-brand-purple hover:underline">
+                              {taakNaam(t)}
                             </Link>
+                            {t.customer_id && (
+                              <span className="ml-1.5 rounded-full bg-brand-purple/10 px-1.5 py-px text-[10px] font-semibold text-brand-purple">Klant</span>
+                            )}
+                            {klantVan(t)?.contact_person && <p className="text-xs text-slate-500">{klantVan(t)?.contact_person}</p>}
                           </td>
                           <td className="px-4 py-3">
-                            {t.prospect?.status ? <StatusBadge status={t.prospect.status} /> : '—'}
+                            {t.customer_id ? (
+                              <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                                {KLANT_TAAK_LABELS[t.bron as KlantTaakBron] ?? 'Klant'}
+                              </span>
+                            ) : t.prospect?.status ? <StatusBadge status={t.prospect.status} /> : '—'}
                           </td>
                           <td className="px-4 py-3 text-slate-600">{t.assignee_name || '—'}</td>
                           <td className="whitespace-normal px-4 py-3 text-right md:whitespace-nowrap">
                             {open ? (
                               <div className="flex flex-wrap justify-end gap-1.5">
+                                {klantVan(t)?.phone && (
+                                  <a
+                                    href={`tel:${klantVan(t)?.phone}`}
+                                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                                  >
+                                    <PhoneIcon className="h-3.5 w-3.5" />
+                                    Bel
+                                  </a>
+                                )}
+                                {t.herbestel_url && <KopieerLink url={t.herbestel_url} />}
                                 <SnoozeMenu onSnooze={hours => snoozeTask(t, hours)} />
                                 <button
                                   type="button"
@@ -584,18 +629,15 @@ export default function ProspectTasksOverviewPage() {
                                   Afronden
                                 </button>
                                 <Link
-                                  href={`/admin/prospects?id=${t.prospect_id}`}
+                                  href={taakLink(t)}
                                   className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                                 >
                                   Open
                                 </Link>
                               </div>
                             ) : (
-                              <Link
-                                href={`/admin/prospects?id=${t.prospect_id}`}
-                                className="text-xs font-semibold text-brand-purple hover:underline"
-                              >
-                                Bekijk prospect
+                              <Link href={taakLink(t)} className="text-xs font-semibold text-brand-purple hover:underline">
+                                {t.customer_id ? 'Bekijk klant' : 'Bekijk prospect'}
                               </Link>
                             )}
                           </td>
@@ -692,7 +734,7 @@ export default function ProspectTasksOverviewPage() {
                             return (
                               <Link
                                 key={t.id}
-                                href={`/admin/prospects?id=${t.prospect_id}`}
+                                href={taakLink(t)}
                                 className={`block rounded-lg border px-2 py-1.5 text-xs transition hover:border-brand-purple/40 hover:shadow-sm ${
                                   done
                                     ? 'border-slate-200 bg-slate-50 text-slate-400 line-through'
@@ -710,7 +752,7 @@ export default function ProspectTasksOverviewPage() {
                                   </span>
                                 </div>
                                 <p className="mt-0.5 line-clamp-2 text-[12px] font-medium text-slate-900">{t.title}</p>
-                                <p className="line-clamp-1 text-[10px] text-slate-500">{t.prospect?.company_name}</p>
+                                <p className="line-clamp-1 text-[10px] text-slate-500">{taakNaam(t)}</p>
                               </Link>
                             );
                           })
@@ -836,6 +878,27 @@ function SnoozeItem({ onClick, children }: { onClick: () => void; children: Reac
     >
       <PlusIcon className="h-3 w-3 text-slate-400" />
       {children}
+    </button>
+  );
+}
+
+/** Kopieert de herbestellink: de klant bestelt dezelfde batch opnieuw, zonder in te loggen. */
+function KopieerLink({ url }: { url: string }) {
+  const [gekopieerd, setGekopieerd] = useState(false);
+  return (
+    <button
+      type="button"
+      title="Link waarmee de klant dezelfde batch opnieuw bestelt, zonder in te loggen (14 dagen geldig)"
+      onClick={() => {
+        void navigator.clipboard?.writeText(url).then(() => {
+          setGekopieerd(true);
+          window.setTimeout(() => setGekopieerd(false), 2500);
+        }).catch(() => window.prompt('Kopieer de herbestellink:', url));
+      }}
+      className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-100"
+    >
+      <LinkIcon className="h-3.5 w-3.5" />
+      {gekopieerd ? 'Gekopieerd' : 'Herbestellink'}
     </button>
   );
 }

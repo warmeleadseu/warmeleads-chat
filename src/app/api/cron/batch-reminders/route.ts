@@ -5,6 +5,7 @@ import { heeftVervolg } from '@/lib/batchNotifications';
 import { accountmanagerOntvanger } from '@/lib/accountmanagerOntvanger';
 import { sendBatchMilestonePush } from '@/lib/pushNotification';
 import { verifyCronAuth } from '@/lib/cronAuth';
+import { maakKlantTaak } from '@/lib/klantTaken';
 
 export async function GET(request: NextRequest) {
   const cronError = verifyCronAuth(request);
@@ -75,6 +76,14 @@ export async function GET(request: NextRequest) {
         klantEmail: customer.email, branche: branchName, geleverd: batch.leads_delivered, grootte: batch.batch_size,
         batchId: batch.id, customerId: customer.id,
       }).catch(() => {});
+      await maakKlantTaak(supabase, {
+        customerId: customer.id, bronRef: batch.id,
+        am: { batchAm: batch.account_manager_id, klantAm: customer.account_manager_id },
+        info: {
+          bron: 'herbestel_klaar', klant: customer.name, branche: branchName, geleverd: batch.leads_delivered, grootte: batch.batch_size,
+          contactpersoon: customer.contact_person, telefoon: customer.phone,
+        },
+      });
     }
 
     await supabase.from('customer_batches').update({ notified_reminder: true }).eq('id', batch.id);

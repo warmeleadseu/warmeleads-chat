@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase';
 import { adminCanAccessCustomer } from '@/lib/permissions';
 import { logAudit } from '@/lib/audit';
 import { bepaalTerugwinlijst, type TwBatch } from '@/lib/terugwinnen';
+import { maakKlantTaak, nlTijdstip, sluitKlantTaken } from '@/lib/klantTaken';
 
 /**
  * Klanten terugwinnen: klanten die ooit betaalden en nu geen lopende batch
@@ -177,6 +178,21 @@ export async function POST(request: NextRequest) {
     .select('*')
     .single();
   if (error) return NextResponse.json({ error: 'Opslaan mislukt' }, { status: 500 });
+
+  /* Een terugbeldatum wordt een beltaak in Mijn taken (09:00 op die dag). Een
+     nieuwe opvolging zonder datum rondt een openstaande terugbeltaak af. */
+  if (terugbellen) {
+    const { data: klant } = await supabase.from('customers').select('name, contact_person, phone').eq('id', klantId).maybeSingle();
+    await maakKlantTaak(supabase, {
+      customerId: klantId, bronRef: klantId, uitvoerder: admin.id, dueAt: nlTijdstip(terugbellen, 9), verzetDatum: true,
+      info: {
+        bron: 'terugwinnen', klant: (klant?.name as string | undefined) ?? 'Klant', notitie,
+        contactpersoon: (klant?.contact_person as string | null | undefined) ?? null, telefoon: (klant?.phone as string | null | undefined) ?? null,
+      },
+    });
+  } else {
+    await sluitKlantTaken(supabase, { bronnen: ['terugwinnen'], bronRef: klantId });
+  }
 
   void logAudit({ adminId: admin.id, adminName: admin.name ?? null, action: 'klant_opvolging', entityType: 'customer', entityId: klantId, details: { status, terugbellen_op: terugbellen } });
   return NextResponse.json({ opvolging: data });

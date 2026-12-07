@@ -13,6 +13,7 @@ import {
 } from './email';
 import { oorspronkelijkeGrootte } from './herbestelling';
 import { createInvoice } from './invoice';
+import { sluitKlantTaken } from './klantTaken';
 import { ensureFactuurBetaallink } from './invoiceCheckout';
 import { computeInvoiceVat } from './invoiceVat';
 import { resolveMetaCampaignFieldsForNewLeadBatch } from './metaCampaignInheritance';
@@ -427,6 +428,7 @@ export async function verwerkDoorloopBetaling(
     if (vol) update.completed_at = new Date().toISOString();
   }
   await supabase.from('customer_batches').update(update).eq('id', batchId).eq('is_paid', false);
+  await sluitKlantTaken(supabase, { bronnen: ['doorloop_bellen'], bronRef: batchId });
 
   void logAudit({
     adminId: door?.id ?? null,

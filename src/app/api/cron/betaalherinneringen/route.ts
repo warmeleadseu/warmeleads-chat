@@ -6,6 +6,7 @@ import { ensureFactuurBetaallink } from '@/lib/invoiceCheckout';
 import { VERLOOP_DAGEN, dagenOud, volgendeHerinnerStap, type HerinnerStap } from '@/lib/betaalHerinnering';
 import { laatBatchVerlopen } from '@/lib/offerteVerloop';
 import { herbestelUrl } from '@/lib/herbestelToken';
+import { maakKlantTaak } from '@/lib/klantTaken';
 
 /**
  * Dagelijks (09:00): automatische opvolging van onbetaalde batches.
@@ -149,6 +150,15 @@ export async function GET(request: NextRequest) {
           dagen: p.dagen, verlooptOp, batchId: r.id, customerId: k.id,
         });
         if (!ok) { await terug(); uitkomst.push({ batch_id: r.id, stap: p.stap.stap, soort: 'bellen', ok: false, fout: 'mail mislukt' }); continue; }
+        /* Ook als beltaak; sluit vanzelf zodra de batch betaald is. */
+        await maakKlantTaak(supabase, {
+          customerId: k.id, bronRef: r.id, uitvoerder: amId && naar.email !== INFO ? amId : undefined,
+          am: { batchAm: r.account_manager_id, klantAm: k.account_manager_id },
+          info: {
+            bron: 'betaling_bellen', klant: k.name, branche: batchInfo.branch_name, aantal: r.batch_size,
+            bedragExcl: Number(r.total_price) || 0, dagen: p.dagen, verlooptOp, contactpersoon: k.contact_person, telefoon: k.phone,
+          },
+        });
         uitkomst.push({ batch_id: r.id, stap: p.stap.stap, soort: 'bellen', ok: true });
       } else {
         const v = await laatBatchVerlopen(supabase, r.id, { door: null, reden: `automatisch na ${VERLOOP_DAGEN} dagen` });

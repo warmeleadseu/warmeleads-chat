@@ -8,6 +8,7 @@ import { betaalUiterlijk, volgendeDoorloopStap, VANGNET_DAGEN, type DoorloopStap
 import { startDoorloop, verwerkDoorloopBetaling, zetDoorlopend } from '@/lib/doorlopen';
 import { logAudit } from '@/lib/audit';
 import { reconcileBatchMetaCampaigns } from '@/lib/metaBatchCampaignSync';
+import { maakKlantTaak } from '@/lib/klantTaken';
 
 /**
  * Elk uur: doorlopend op factuur bijhouden.
@@ -170,6 +171,18 @@ export async function GET(request: NextRequest) {
       } else {
         const naar = await accountmanagerOntvanger(supabase, { batchAm: r.account_manager_id, klantAm: k.account_manager_id });
         await sendDoorloopSignaalEmail(naar, { ...amInfo, soort: 'bellen' });
+      }
+      /* Bij bellen en bij pauze: één beltaak per batch, die meegroeit; sluit
+         vanzelf zodra de factuur betaald is. */
+      if (p.soort !== 'herinnering') {
+        await maakKlantTaak(supabase, {
+          customerId: k.id, bronRef: r.id,
+          am: { batchAm: r.account_manager_id, klantAm: k.account_manager_id },
+          info: {
+            bron: 'doorloop_bellen', klant: k.name, branche, factuur: f.invoice_number as string,
+            gepauzeerd: p.soort === 'pauze', contactpersoon: k.contact_person, telefoon: k.phone,
+          },
+        });
       }
       uitkomst.push({ batch_id: r.id, stap: p.stap, soort: p.soort, ok: true });
     } catch (e) {

@@ -5,6 +5,7 @@ import { sendPushToCustomer } from '@/lib/pushNotification';
 import { createInvoice, markInvoicePaid, sendNewBatchAdminEmail } from '@/lib/invoice';
 import { insertCelebrationEvent } from '@/lib/celebrationInsert';
 import { reconcileBatchMetaCampaigns } from '@/lib/metaBatchCampaignSync';
+import { sluitHerbestelTaken, sluitKlantTaken } from '@/lib/klantTaken';
 
 type Supabase = ReturnType<typeof createServerClient>;
 
@@ -22,6 +23,12 @@ export type ClaimedBatch = {
   lookback_days: number | null;
   batch_kind?: string | null;
 };
+
+/** Betaald: de beltaken over nabestellen (zelfde branche) en over deze betaling zijn klaar. */
+async function sluitTakenNaBetaling(supabase: Supabase, claimed: ClaimedBatch): Promise<void> {
+  await sluitHerbestelTaken(supabase, claimed.customer_id, claimed.branch);
+  await sluitKlantTaken(supabase, { bronnen: ['betaling_bellen'], bronRef: claimed.id });
+}
 
 /**
  * Bulk-lead pakket: geen verse-lead distributie, geen batch_orders als portal-bestelling,
@@ -48,6 +55,7 @@ export async function finalizePaidBulkLeadBatch(
   }
 
   await supabase.from('customer_batches').update({ status: 'active' }).eq('id', claimed.id);
+  await sluitTakenNaBetaling(supabase, claimed);
 
   const { data: branchRow } = await supabase.from('branches').select('name').eq('slug', claimed.branch).single();
   const branchName = branchRow?.name || claimed.branch;
@@ -140,6 +148,7 @@ export async function finalizePaidLeadBatch(
   }
 
   await supabase.from('customer_batches').update({ status: 'active' }).eq('id', claimed.id);
+  await sluitTakenNaBetaling(supabase, claimed);
 
   const { data: branchRow } = await supabase.from('branches').select('name').eq('slug', claimed.branch).single();
   const branchName = branchRow?.name || claimed.branch;

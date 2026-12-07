@@ -4,6 +4,7 @@ import { sendBatchMilestonePush } from './pushNotification';
 import { accountmanagerOntvanger } from './accountmanagerOntvanger';
 import { kondigDoorloopAan, startDoorloop } from './doorlopen';
 import { AANKONDIG_PCT } from './doorlopenRegels';
+import { maakKlantTaak } from './klantTaken';
 
 /**
  * Check a batch after sync and send milestone notifications if needed.
@@ -120,5 +121,14 @@ async function seinAccountmanager(
     soort: 'bijna_op', klant: customer.name, contactpersoon: customer.contact_person, telefoon: customer.phone,
     klantEmail: customer.email, branche: ctx.branchName, geleverd: ctx.delivered, grootte: batch.batch_size,
     batchId: batch.id, customerId: customer.id,
+  });
+  /* Ook als beltaak in Mijn taken; sluit vanzelf als de klant nabestelt. */
+  await maakKlantTaak(supabase, {
+    customerId: customer.id, bronRef: batch.id,
+    am: { batchAm: batch.account_manager_id, klantAm: customer.account_manager_id },
+    info: {
+      bron: 'herbestel_bijna_op', klant: customer.name, branche: ctx.branchName, geleverd: ctx.delivered, grootte: batch.batch_size,
+      contactpersoon: customer.contact_person, telefoon: customer.phone,
+    },
   });
 }
