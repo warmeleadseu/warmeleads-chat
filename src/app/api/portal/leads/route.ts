@@ -13,6 +13,7 @@ import { getHasPaidCustomerBatch, shouldUseDemoPortalExperience } from '@/lib/de
 import { buildPhoneSearchIlikeClauses, sanitizePostgrestIlike } from '@/lib/phoneSearch';
 import { isValidLeadStatus } from '@/lib/leadStatuses';
 import { TERUGBELLEN } from '@/lib/terugbellen';
+import { voegBevestigingenToe } from '@/lib/leadbevestigingServer';
 import {
   matchesPostcodeArea,
   parseMaxDistanceKm,
@@ -437,6 +438,7 @@ export async function GET(request: NextRequest) {
     });
 
     await attachReclamationFieldsToLeads(supabase, customer.id, enrichedLeads as Record<string, unknown>[]);
+    if (!idsOnly) await voegBevestigingenToe(supabase, enrichedLeads as Record<string, unknown>[]);
     if (customDistanceOrigin) {
       applyCustomDistanceOrigin(enrichedLeads as Record<string, unknown>[], customDistanceOrigin);
     } else {
@@ -528,6 +530,7 @@ export async function GET(request: NextRequest) {
   const enrichedLeads = geoFiltered.slice(startIdx, startIdx + limit);
 
   await attachReclamationFieldsToLeads(supabase, customer.id, enrichedLeads as Record<string, unknown>[]);
+  if (!idsOnly) await voegBevestigingenToe(supabase, enrichedLeads as Record<string, unknown>[]);
 
   if (idsOnly) {
     const allIds = geoFiltered.map((l) => (l as Record<string, unknown>).id as string);

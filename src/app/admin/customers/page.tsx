@@ -57,6 +57,7 @@ import { ComposeMailDrawer } from '../_components/ComposeMailDrawer';
 import { MailHistory } from '../_components/MailHistory';
 import PartnerOpvolgingBlok from './PartnerOpvolgingBlok';
 import DirectLeverenBlok from './DirectLeverenBlok';
+import LeadbevestigingBlok from './LeadbevestigingBlok';
 import DoorlopendBlok from './DoorlopendBlok';
 import { CreateBatchPanel } from '../batches/batchFormulier';
 import { LEAD_STATUS_LABELS, LEAD_STATUS_VALUES } from '@/lib/leadStatuses';
@@ -73,6 +74,8 @@ interface Customer {
   /** Krijgt passende leads bij binnenkomst altijd als eerste (per batch te overschrijven). */
   direct_leveren?: boolean;
   direct_leveren_sinds?: string | null;
+  /** Ontbreekt zolang migratie 208 niet is toegepast. */
+  leadbevestiging?: boolean;
   has_password?: boolean; notes: string; created_at: string;
   lead_count?: number;
   bulk_lead_count?: number;
@@ -1409,6 +1412,14 @@ function CustomerDetailPanel({
                 klantNaam={c.name}
                 aan={c.direct_leveren === true}
                 sinds={c.direct_leveren_sinds ?? null}
+                onGewijzigd={onRefresh}
+              />
+
+              {/* Leadbevestiging (proef): aanvrager bevestigt zelf nummer en belmoment. */}
+              <LeadbevestigingBlok
+                customerId={c.id}
+                klantNaam={c.name}
+                aan={typeof c.leadbevestiging === 'boolean' ? c.leadbevestiging : undefined}
                 onGewijzigd={onRefresh}
               />
 

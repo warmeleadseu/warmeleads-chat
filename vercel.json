@@ -91,6 +91,10 @@
     {
       "path": "/api/cron/rompslomp",
       "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/leadbevestiging",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

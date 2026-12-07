@@ -70,6 +70,9 @@ import {
   pickPortalProgressBatch,
 } from '@/lib/portalBatches';
 import { PortalPendingBatchesCard } from './_components/PortalPendingBatchesCard';
+import { BevestigingBadges, BevestigingBlok } from './_components/LeadBevestiging';
+import Belronde, { type BelrondeSoort } from './_components/Belronde';
+import type { Bevestiging } from '@/lib/leadbevestiging';
 import LeadAppointmentSchedulePrompt from './_components/LeadAppointmentSchedulePrompt';
 import { useTerugbellen, LEAD_STATUS_EVENT, OPEN_LEAD_EVENT, type LeadStatusEvent } from './_terugbellen/context';
 import TerugbelLijst from './_terugbellen/TerugbelLijst';
@@ -141,6 +144,7 @@ interface Lead {
   custom_fields?: Record<string, string>;
   reclamation_status?: string | null;
   reclamation_reason?: string | null;
+  bevestiging?: Bevestiging | null;
   [key: string]: unknown;
 }
 
@@ -385,6 +389,7 @@ export default function PortalPage() {
   const [schedulePromptLead, setSchedulePromptLead] = useState<Lead | null>(null);
   const terugbel = useTerugbellen();
   const [geenGehoorLead, setGeenGehoorLead] = useState<Lead | null>(null);
+  const [belronde, setBelronde] = useState<BelrondeSoort | null>(null);
   /* Zonder de terugbelfunctie staat de status niet in de keuzelijsten. */
   const statusOpties = (huidig?: string) =>
     STATUS_OPTIONS.filter((o) => o.value !== 'all' && (o.value !== 'terugbellen' || terugbel.aan || huidig === 'terugbellen'));
@@ -2079,6 +2084,41 @@ export default function PortalPage() {
 
       <TerugbelLijst onOpen={(m) => void openLeadVanMoment(m)} />
 
+      {/* Belronde: alle nieuwe leads achter elkaar afbellen. */}
+      {!showDemoPortal && canEditStatus && ((stats.statusBreakdown?.nieuw ?? 0) > 0 || (stats.statusBreakdown?.geen_gehoor ?? 0) > 0) && (
+        <div className="flex flex-col gap-2 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white p-3 sm:flex-row sm:items-center sm:justify-between sm:p-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <PhoneIcon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              {(stats.statusBreakdown?.nieuw ?? 0) > 0 ? (
+                <p className="text-sm font-semibold text-slate-900">
+                  {stats.statusBreakdown?.nieuw} {stats.statusBreakdown?.nieuw === 1 ? 'nieuwe lead wacht' : 'nieuwe leads wachten'} op een eerste belletje
+                </p>
+              ) : (
+                <p className="text-sm font-semibold text-slate-900">Geen nieuwe leads meer: goed bezig!</p>
+              )}
+              <p className="text-xs text-slate-500">Bel ze in één keer af: per lead één tik voor de uitkomst, daarna direct de volgende.</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {(stats.statusBreakdown?.geen_gehoor ?? 0) > 0 && (
+              <button type="button" onClick={() => setBelronde('geen_gehoor')}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-slate-300">
+                Geen gehoor opnieuw ({stats.statusBreakdown?.geen_gehoor})
+              </button>
+            )}
+            {(stats.statusBreakdown?.nieuw ?? 0) > 0 && (
+              <button type="button" onClick={() => setBelronde('nieuw')}
+                className="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 sm:flex-none">
+                Start belronde
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Quick status triage */}
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
         {STATUS_QUICK_PILLS.map((pill) => {
@@ -2248,6 +2288,7 @@ export default function PortalPage() {
                             {lead.reclamation_status ? (
                               <ReclamationListBadge status={lead.reclamation_status} reason={lead.reclamation_reason} />
                             ) : null}
+                            <BevestigingBadges b={lead.bevestiging} />
                           </div>
                           {lead.telefoonnummer && (
                             <p className="text-xs text-slate-400">{lead.telefoonnummer}</p>
@@ -2399,6 +2440,7 @@ export default function PortalPage() {
                       {lead.reclamation_status ? (
                         <ReclamationListBadge status={lead.reclamation_status} reason={lead.reclamation_reason} />
                       ) : null}
+                      <BevestigingBadges b={lead.bevestiging} />
                     </div>
                     {(lead.plaatsnaam || lead.postcode) && (
                       <p className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
@@ -2630,6 +2672,25 @@ export default function PortalPage() {
           />
         )}
       </AnimatePresence>
+
+      {belronde && (
+        <Belronde
+          soort={belronde}
+          getBranch={getBranch}
+          onSluit={(gewijzigd) => {
+            setBelronde(null);
+            if (gewijzigd) { void fetchLeads(); void fetchStats(true); }
+          }}
+          onAfspraak={(l) => setSchedulePromptLead(l as unknown as Lead)}
+          onOpenLead={(l) => {
+            setBelronde(null);
+            void fetchLeads();
+            void fetchStats(true);
+            setSelectedLead(l as unknown as Lead);
+            showToast('Belronde gestopt. Dien hieronder de reclamatie in en start daarna de belronde opnieuw.');
+          }}
+        />
+      )}
 
       {showBookFromLead && schedulePromptLead && (
         <BookAppointmentModal
@@ -2925,6 +2986,8 @@ function LeadDetailPanel({
                 </p>
               </div>
             )}
+
+            <BevestigingBlok b={lead.bevestiging} />
 
             {/* Contact info */}
             <div>
