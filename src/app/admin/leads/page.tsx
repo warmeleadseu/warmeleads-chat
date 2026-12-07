@@ -472,6 +472,12 @@ export default function LeadsCRMPage() {
     setIncludeUnknownDate(st.includeUnknownDate);
   }, [searchParams]);
 
+  /* Vanuit het zoekpalet (Ctrl+K): precies die lead tonen. */
+  useEffect(() => {
+    const zoek = searchParams.get('search');
+    if (zoek) setSearch(zoek);
+  }, [searchParams]);
+
   useEffect(() => {
     const c = searchParams.get('customer');
     if (!c) return;

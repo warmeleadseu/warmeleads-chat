@@ -34,6 +34,7 @@ import {
   ArrowTopRightOnSquareIcon,
   ArrowDownTrayIcon,
   ArrowsRightLeftIcon,
+  FolderOpenIcon,
 } from '@heroicons/react/24/outline';
 import { adminFetch } from '@/lib/adminAuth';
 import { DoelgebiedMethode } from '@/components/gebied/DoelgebiedMethode';
@@ -60,6 +61,7 @@ import DoorlopendBlok from './DoorlopendBlok';
 import { CreateBatchPanel } from '../batches/batchFormulier';
 import { LEAD_STATUS_LABELS, LEAD_STATUS_VALUES } from '@/lib/leadStatuses';
 import { groepeerBulkRondes, type BulkRonde } from '@/lib/bulkRondes';
+import { KlantDossier } from './KlantDossier';
 
 interface Customer {
   id: string; name: string; contact_person: string; email: string; phone: string;
@@ -889,7 +891,7 @@ export default function CustomersPage() {
 }
 
 /* ─── Customer Detail Slide-over Panel ──────────────────────── */
-type DetailTab = 'overview' | 'batches' | 'targets' | 'pricing' | 'leads' | 'mail';
+type DetailTab = 'overview' | 'dossier' | 'batches' | 'targets' | 'pricing' | 'leads' | 'mail';
 
 function CustomerDetailPanel({
   customer, customers, branchOptions, accountManagers, portalUrl, reminderSent,
@@ -1075,6 +1077,7 @@ function CustomerDetailPanel({
 
   const tabs: { key: DetailTab; label: string; icon: typeof MapPinIcon }[] = [
     { key: 'overview', label: 'Overzicht', icon: BuildingOfficeIcon },
+    { key: 'dossier', label: 'Dossier', icon: FolderOpenIcon },
     { key: 'batches', label: 'Batches', icon: ChartBarIcon },
     { key: 'targets', label: 'Targets', icon: MapPinIcon },
     { key: 'pricing', label: 'Prijzen', icon: CurrencyEuroIcon },
@@ -1474,6 +1477,7 @@ function CustomerDetailPanel({
             </div>
           )}
 
+          {tab === 'dossier' && <KlantDossier customerId={c.id} />}
           {tab === 'batches' && (
             <BatchesPanelContent customer={c} branchOptions={branchOptions} />
           )}

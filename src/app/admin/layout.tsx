@@ -47,6 +47,7 @@ import {
   ChatBubbleLeftRightIcon,
   BoltIcon,
   TicketIcon,
+  MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline';
 import { AdminContext, type AdminUser } from './adminContext';
 import { AdminConfirmProvider } from '@/components/admin/ui/AdminConfirmProvider';
@@ -60,6 +61,7 @@ import {
 } from '@/lib/adminAuthDebug';
 import { GlobalComposeButton } from './_components/GlobalComposeButton';
 import { RegioLekPopup } from './_components/RegioLekPopup';
+import { Zoekpalet, openZoekpalet, isMac } from './_components/Zoekpalet';
 import { navItemVoorPad, parseTellingen, sorteerNav } from '@/lib/navGebruik';
 
 type NavRole = 'superadmin' | 'admin' | 'accountmanager';
@@ -286,6 +288,17 @@ function Sidebar({
       <div className="flex h-16 items-center px-5">
         <Image src="/logo-wit.png" alt="WarmeLeads" width={130} height={39} className="h-7 w-auto" />
       </div>
+      <div className="px-3">
+        <button
+          type="button"
+          onClick={openZoekpalet}
+          className="flex w-full items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white/40 transition hover:bg-white/[0.08] hover:text-white/70"
+        >
+          <MagnifyingGlassIcon className="h-4 w-4" />
+          <span className="flex-1 text-left">Zoeken…</span>
+          <kbd className="rounded border border-white/15 px-1.5 py-px text-[10px] font-medium text-white/40">{isMac() ? '⌘K' : 'Ctrl K'}</kbd>
+        </button>
+      </div>
       <nav className="flex-1 overflow-y-auto px-3 py-4">
         <div className="space-y-0.5">
           {visibleNav.map((item) => {
@@ -383,6 +396,9 @@ function MobileHeader({
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
         <Image src="/warmeleads-logo-2026.png" alt="WarmeLeads" width={110} height={33} className="h-6 w-auto" />
         <div className="flex items-center gap-2">
+          <button onClick={openZoekpalet} aria-label="Zoeken" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-50 active:bg-slate-100">
+            <MagnifyingGlassIcon className="h-5 w-5" />
+          </button>
           <AdminAppKnop />
           <button onClick={() => setOpen(true)} aria-label="Menu" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-50 active:bg-slate-100">
             <Bars3Icon className="h-5 w-5" />
@@ -745,6 +761,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </div>
         </main>
         <RegioLekPopup role={user.role} />
+        <Zoekpalet paginas={nav} />
       </div>
       </ProspectTerugbelProvider>
     </AdminContext.Provider>
