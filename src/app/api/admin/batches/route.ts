@@ -31,6 +31,7 @@ import {
 import { deliveryModelForNewBatch, isCappedDeliveryModel } from '@/lib/batchDeliveryModel';
 import { insertBatchTargets, type BatchTargetInsertInput } from '@/lib/batchTargetInsert';
 import { logAudit } from '@/lib/audit';
+import { migratie208Ontbreekt } from '@/lib/leadbevestigingServer';
 
 function sanitizeMetaCampaignIdsInput(raw: unknown): string[] | undefined {
   if (raw === undefined) return undefined;
@@ -387,11 +388,23 @@ export async function POST(request: NextRequest) {
       if (stand === undefined) return NextResponse.json({ error: 'Ongeldige stand voor direct leveren' }, { status: 400 });
       insertPayload.direct_leveren = stand;
     }
+    /* Leadbevestiging: standaard uit, alleen superadmin en admin vinken hem aan. */
+    if (body.leadbevestiging === true && admin.role !== 'accountmanager') insertPayload.leadbevestiging = true;
   }
 
   const { data, error } = await supabase.from('customer_batches').insert(insertPayload).select().single();
 
+  if (error && insertPayload.leadbevestiging && migratie208Ontbreekt(error)) {
+    return NextResponse.json({ error: 'Leadbevestiging kan nog niet: migratie 208 is nog niet toegepast. Vink hem uit en probeer opnieuw.' }, { status: 400 });
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (insertPayload.leadbevestiging === true) {
+    await logAudit({
+      adminId: admin.id, adminName: (admin as { name?: string | null }).name ?? null,
+      action: 'leadbevestiging_batch', entityType: 'customer_batch', entityId: data.id,
+      details: { naar: 'aan', bij: 'aanmaken', branch: data.branch ?? null, customer_id: data.customer_id },
+    }).catch(() => {});
+  }
 
   if (insertPayload.direct_leveren === 'aan' || insertPayload.direct_leveren === 'uit') {
     await logAudit({
@@ -692,8 +705,14 @@ export async function PUT(request: NextRequest) {
     'meta_campaign_ids', 'meta_campaign_paused_ids', 'meta_campaign_sync_enabled',
     'lead_branch_slug', 'distribution_priority', 'direct_leveren',
     'meta_campagne_exclusief', 'meta_campagne_uitgesloten', 'alleen_eigen_campagne', 'dagdosering',
-    'extern_factuurnummer', 'extern_bedrag_excl', 'betaalherinneringen',
+    'extern_factuurnummer', 'extern_bedrag_excl', 'betaalherinneringen', 'leadbevestiging',
   ];
+  if ('leadbevestiging' in updates) {
+    if (admin.role === 'accountmanager') delete updates.leadbevestiging;
+    else if (typeof updates.leadbevestiging !== 'boolean') {
+      return NextResponse.json({ error: 'Leadbevestiging moet aan of uit staan' }, { status: 400 });
+    }
+  }
   if (updates.betaalherinneringen !== undefined) updates.betaalherinneringen = updates.betaalherinneringen !== false;
   if (updates.dagdosering !== undefined) updates.dagdosering = updates.dagdosering !== false;
   if ('extern_factuurnummer' in updates || 'extern_bedrag_excl' in updates) {
@@ -814,6 +833,19 @@ export async function PUT(request: NextRequest) {
         alleen_eigen_campagne_van: oudAlleenEigen, alleen_eigen_campagne_naar: (data as { alleen_eigen_campagne?: boolean | null }).alleen_eigen_campagne === true,
         branch: (data as { branch?: string }).branch ?? null, customer_id: existing.customer_id,
       },
+    }).catch(() => {});
+  }
+
+  const bevestigingVoor = (existing as { leadbevestiging?: boolean | null }).leadbevestiging === true;
+  const bevestigingNa = (data as { leadbevestiging?: boolean | null }).leadbevestiging === true;
+  if ('leadbevestiging' in safeUpdates && bevestigingVoor !== bevestigingNa) {
+    await logAudit({
+      adminId: admin.id,
+      adminName: (admin as { name?: string | null }).name ?? null,
+      action: 'leadbevestiging_batch',
+      entityType: 'customer_batch',
+      entityId: id,
+      details: { van: bevestigingVoor ? 'aan' : 'uit', naar: bevestigingNa ? 'aan' : 'uit', branch: (data as { branch?: string }).branch ?? null, customer_id: existing.customer_id },
     }).catch(() => {});
   }
 

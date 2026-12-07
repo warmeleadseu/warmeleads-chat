@@ -66,6 +66,7 @@ import {
   DistributionPriorityField,
   directLabel,
   DirectLeverenField,
+  LeadbevestigingField,
   DagdoseringKeuze,
   batchProgressProps,
   BranchOption,
@@ -1705,6 +1706,9 @@ function EditBatchPanel({ batch, branches, customers, onClose, onSaved }: {
   const [defaultExists, setDefaultExists] = useState(false);
   const [defaultLoaded, setDefaultLoaded] = useState(false);
   const [distributionPriority, setDistributionPriority] = useState(() => batch.distribution_priority === true);
+  /* undefined = migratie 208 nog niet toegepast: dan geen vinkje. */
+  const bevestigingBeschikbaar = typeof batch.leadbevestiging === 'boolean';
+  const [leadbevestiging, setLeadbevestiging] = useState(() => batch.leadbevestiging === true);
   const { user: bewerker } = useAdmin();
   const magDirectWijzigen = bewerker.role !== 'accountmanager';
   const [directStand, setDirectStand] = useState<DirectStand>(() => (batch.direct_leveren === 'aan' || batch.direct_leveren === 'uit' ? batch.direct_leveren : null));
@@ -1816,6 +1820,7 @@ function EditBatchPanel({ batch, branches, customers, onClose, onSaved }: {
       }
       if (priorityEditable) payload.distribution_priority = distributionPriority;
       if (priorityEditable && magDirectWijzigen) payload.direct_leveren = directStand;
+      if (bevestigingBeschikbaar && magDirectWijzigen && leadbevestiging !== (batch.leadbevestiging === true)) payload.leadbevestiging = leadbevestiging;
       if (extraLeads > 0) {
         payload.compensation = { amount: extraLeads, reason: extraReason };
       }
@@ -2025,6 +2030,15 @@ function EditBatchPanel({ batch, branches, customers, onClose, onSaved }: {
               onChange={setDirectStand}
               klantDirect={batch.customers?.direct_leveren}
               disabled={!priorityEditable || !magDirectWijzigen}
+            />
+          )}
+
+          {isPipelineBatchKind(batch.batch_kind) && bevestigingBeschikbaar && (
+            <LeadbevestigingField
+              checked={leadbevestiging}
+              onChange={setLeadbevestiging}
+              klantNaam={batch.customers?.name}
+              disabled={!magDirectWijzigen}
             />
           )}
 

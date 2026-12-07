@@ -118,6 +118,8 @@ export interface Batch {
   extern_bedrag_excl?: number | string | null;
   /** aan / uit / null (volgt klantkaart). */
   direct_leveren?: string | null;
+  /** Ontbreekt zolang migratie 208 niet is toegepast. */
+  leadbevestiging?: boolean | null;
   /** Automatische betaalherinneringen (onbetaalde batch). */
   betaalherinneringen?: boolean | null;
   betaalherinnering_stap?: number | null;
@@ -214,6 +216,41 @@ export function directLabel(b: Pick<Batch, 'direct_leveren' | 'batch_kind' | 'st
  * Direct leveren per batch: volgt de klantkaart (standaard), altijd direct of
  * nooit direct. Alleen superadmin en admin wijzigen.
  */
+/**
+ * Leadbevestiging per batch: standaard uit, alleen handmatig aan. Aanvragers
+ * van leads uit deze batch krijgen dan een mail met de klantnaam, een
+ * nummercheck en een belmoment. Zie src/lib/leadbevestiging.ts.
+ */
+export function LeadbevestigingField({
+  checked,
+  onChange,
+  klantNaam,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  klantNaam?: string | null;
+  disabled?: boolean;
+}) {
+  return (
+    <label className={`flex items-start gap-3 rounded-xl border p-3.5 ${checked ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-slate-50/60'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={e => onChange(e.target.checked)}
+        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed"
+      />
+      <div>
+        <span className="text-sm font-semibold text-slate-800">Leadbevestiging (proef)</span>
+        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+          Aanvragers van leads uit deze batch krijgen een mail van WarmeLeads: &ldquo;{klantNaam?.trim() || 'deze klant'} neemt contact met je op&rdquo;, met de vraag of hun nummer klopt en wanneer bellen uitkomt (tussen 8 en 21 uur verstuurd). De klantnaam staat precies zo in de mail. Standaard uit.
+        </p>
+      </div>
+    </label>
+  );
+}
+
 export function DirectLeverenField({
   stand,
   onChange,
@@ -442,6 +479,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
   const [alleenEigen, setAlleenEigen] = useState(false);
   const [metaSyncEnabled, setMetaSyncEnabled] = useState(true);
   const [distributionPriority, setDistributionPriority] = useState(false);
+  const [leadbevestiging, setLeadbevestiging] = useState(false);
   const [directStand, setDirectStand] = useState<DirectStand>(null);
   /* Lookback met spoed (alles meteen) in plaats van gefaseerd. Alleen
      superadmin en admin, en alleen als de lookback nu meteen loopt. */
@@ -778,6 +816,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
                 ...metaPayload,
                 distribution_priority: distributionPriority,
                 ...(directStand !== null && aanmaker.role !== 'accountmanager' ? { direct_leveren: directStand } : {}),
+                ...(leadbevestiging && aanmaker.role !== 'accountmanager' ? { leadbevestiging: true } : {}),
                 ...(draftTargets.length > 0
                   ? {
                       batch_targets: draftTargets.map(({ _key, ...t }) => t),
@@ -1097,6 +1136,14 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
               onChange={setDirectStand}
               klantDirect={customers.find(c => c.id === form.customer_id)?.direct_leveren}
               disabled={aanmaker.role === 'accountmanager'}
+            />
+          )}
+
+          {form.batch_product === 'leads' && form.batch_delivery === 'pipeline' && aanmaker.role !== 'accountmanager' && (
+            <LeadbevestigingField
+              checked={leadbevestiging}
+              onChange={setLeadbevestiging}
+              klantNaam={customers.find(c => c.id === form.customer_id)?.name}
             />
           )}
 

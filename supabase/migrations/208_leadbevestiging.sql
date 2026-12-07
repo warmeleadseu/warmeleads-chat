@@ -1,15 +1,15 @@
 -- Leadbevestiging (akkoord idee Don, 7 dec 2026; deze migratie wacht op "akkoord migratie 208").
 --
--- Zodra een lead bij een klant met leadbevestiging binnenkomt, krijgt de
--- aanvrager één e-mail: welk bedrijf hem gaat bellen, of zijn nummer klopt en
--- wanneer het hem uitkomt. Wat hij antwoordt, ziet de klant in het portaal.
--- Proef: standaard uit, per klant aan te zetten in de klantkaart.
+-- Zodra een lead uit een batch met leadbevestiging bij de klant binnenkomt,
+-- krijgt de aanvrager één e-mail: welk bedrijf hem gaat bellen, of zijn nummer
+-- klopt en wanneer het hem uitkomt. Wat hij antwoordt, ziet de klant in het
+-- portaal. Standaard uit: alleen per batch handmatig aan te vinken (keuze Don).
 
 BEGIN;
 
--- 1. Aan of uit per klant.
-ALTER TABLE customers ADD COLUMN IF NOT EXISTS leadbevestiging boolean NOT NULL DEFAULT false;
-COMMENT ON COLUMN customers.leadbevestiging IS 'Aanvragers van leads voor deze klant krijgen een bevestigingsmail met nummercheck en belmoment. Zie src/lib/leadbevestiging.ts.';
+-- 1. Aan of uit per batch, standaard uit.
+ALTER TABLE customer_batches ADD COLUMN IF NOT EXISTS leadbevestiging boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN customer_batches.leadbevestiging IS 'Aanvragers van leads uit deze batch krijgen een bevestigingsmail met nummercheck en belmoment. Handmatig aan te vinken. Zie src/lib/leadbevestiging.ts.';
 
 -- 2. Eén bevestiging per lead: de rij wordt vóór het versturen geclaimd, zodat
 --    een aanvrager nooit twee mails krijgt.

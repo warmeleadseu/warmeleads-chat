@@ -174,7 +174,6 @@ export async function POST(request: NextRequest) {
 
     /* Direct leveren bij aanmaken: alleen superadmin en admin. */
     delete rest.direct_leveren_sinds;
-    if (admin.role === 'accountmanager' || typeof rest.leadbevestiging !== 'boolean') delete rest.leadbevestiging;
     let directBijAanmaken = false;
     if ('direct_leveren' in rest) {
       if (admin.role !== 'accountmanager' && rest.direct_leveren !== true && rest.direct_leveren !== false) {
@@ -266,18 +265,6 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    /* Leadbevestiging (proef): alleen superadmin en admin. De klantnaam komt in
-       een mail aan de aanvrager, dus dit is bewust geen accountmanagerknop. */
-    let bevestigingWijziging: boolean | null = null;
-    if ('leadbevestiging' in updates) {
-      if (admin.role === 'accountmanager') delete updates.leadbevestiging;
-      else if (typeof updates.leadbevestiging !== 'boolean') {
-        return NextResponse.json({ error: 'Leadbevestiging moet aan of uit staan' }, { status: 400 });
-      } else {
-        bevestigingWijziging = updates.leadbevestiging;
-      }
-    }
-
     if (password) {
       updates.password_hash = await bcrypt.hash(password as string, 12);
     }
@@ -366,16 +353,6 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: true, customer: { ...huidig, password_hash: undefined, portal_password: undefined }, recalced_invoices: [], branch_change: null });
     }
     const { data, error } = await supabase.from('customers').update(updatePayload).eq('id', id).select().single();
-    if (!error && bevestigingWijziging !== null) {
-      await logAudit({
-        adminId: admin.id,
-        adminName: admin.name ?? null,
-        action: 'leadbevestiging_klant',
-        entityType: 'customer',
-        entityId: id,
-        details: { naar: bevestigingWijziging ? 'aan' : 'uit', customer_name: (data as { name?: string } | null)?.name ?? null },
-      });
-    }
     if (!error && directWijziging !== null) {
       await logAudit({
         adminId: admin.id,

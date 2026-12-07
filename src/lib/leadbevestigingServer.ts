@@ -21,13 +21,13 @@ const ECHTE_BRONNEN = ['distribution', 'bulk_assign'];
 /* Statussen waarbij de klant nog moet bellen: alleen dan verandert een gekozen belmoment iets. */
 const NOG_TE_BELLEN = new Set(['nieuw', 'gecontacteerd', 'geen_gehoor', 'terugbellen', null as unknown as string]);
 
-type KlantRij = { id: string; name: string | null; leadbevestiging: boolean | null; intern: boolean | null; is_active: boolean | null };
+type KlantRij = { id: string; name: string | null; intern: boolean | null; is_active: boolean | null };
 
 export type VerzendResultaat = { bekeken: number; verstuurd: number; mislukt: number; overgeslagen: number; buitenVenster?: boolean; migratieOntbreekt?: boolean };
 
 /**
  * Verstuurt de bevestigingsmails die klaarstaan: leads die tussen 3 minuten en
- * 16 uur geleden zijn geleverd aan een klant met leadbevestiging, en nog geen
+ * 16 uur geleden zijn geleverd uit een batch met leadbevestiging, en nog geen
  * mail kregen. Elke lead wordt vóór het versturen geclaimd (unieke lead_id),
  * dus ook bij twee rondes tegelijk gaat er nooit meer dan één mail uit.
  */
@@ -44,19 +44,21 @@ export async function verstuurBevestigingen(
   const tot = new Date(nu.getTime() - WACHT_MINUTEN * 60_000).toISOString();
   const vanaf = new Date(nu.getTime() - MAX_UREN_NA_LEVERING * 3_600_000).toISOString();
 
-  const { data: klanten, error: klantFout } = await supabase
-    .from('customers').select('id').eq('leadbevestiging', true).eq('is_active', true);
-  if (klantFout) {
-    if (migratie208Ontbreekt(klantFout)) return { ...r, migratieOntbreekt: true };
-    throw new Error(`klanten: ${klantFout.message}`);
+  /* Alleen batches waarbij het handmatig is aangevinkt. Ook een net afgeronde
+     batch telt nog mee: zijn laatste leads zijn misschien net geleverd. */
+  const { data: batches, error: batchFout } = await supabase
+    .from('customer_batches').select('id').eq('leadbevestiging', true);
+  if (batchFout) {
+    if (migratie208Ontbreekt(batchFout)) return { ...r, migratieOntbreekt: true };
+    throw new Error(`batches: ${batchFout.message}`);
   }
-  const klantIds = (klanten ?? []).map(k => k.id as string);
-  if (klantIds.length === 0) return r;
+  const batchIds = (batches ?? []).map(b => b.id as string);
+  if (batchIds.length === 0) return r;
 
   const { data: toewijzingen, error } = await supabase
     .from('lead_assignments')
     .select('lead_id')
-    .in('customer_id', klantIds)
+    .in('batch_id', batchIds)
     .in('source', ECHTE_BRONNEN)
     .gte('assigned_at', vanaf)
     .lte('assigned_at', tot)
@@ -78,13 +80,13 @@ export async function verstuurBevestigingen(
   for (const leadId of open) {
     if (opts.tijdBudgetMs && Date.now() - start > opts.tijdBudgetMs) break;
     r.bekeken++;
-    const uitkomst = await verstuurEen(supabase, leadId, nu);
+    const uitkomst = await verstuurEen(supabase, leadId, nu, new Set(batchIds));
     r[uitkomst]++;
   }
   return r;
 }
 
-async function verstuurEen(supabase: SupabaseClient, leadId: string, nu: Date): Promise<'verstuurd' | 'mislukt' | 'overgeslagen'> {
+async function verstuurEen(supabase: SupabaseClient, leadId: string, nu: Date, metBevestiging: Set<string>): Promise<'verstuurd' | 'mislukt' | 'overgeslagen'> {
   const { data: lead } = await supabase
     .from('leads')
     .select('id, naam_klant, email, telefoonnummer, branch, created_at, toestemming_ingetrokken_op')
@@ -92,14 +94,15 @@ async function verstuurEen(supabase: SupabaseClient, leadId: string, nu: Date): 
     .maybeSingle();
   const { data: rijen } = await supabase
     .from('lead_assignments')
-    .select('customer_id, source, customers!inner(id, name, leadbevestiging, intern, is_active)')
+    .select('customer_id, source, batch_id, customers!inner(id, name, intern, is_active)')
     .eq('lead_id', leadId);
 
   const genoemd = new Map<string, string>();
   for (const rij of rijen ?? []) {
     const k = een(rij.customers as Een<KlantRij>);
     if (!k || !ECHTE_BRONNEN.includes(rij.source as string)) continue;
-    if (k.leadbevestiging !== true || k.intern === true || k.is_active === false) continue;
+    /* Alleen bedrijven die de lead uit een aangevinkte batch kregen, worden genoemd. */
+    if (!metBevestiging.has(rij.batch_id as string) || k.intern === true || k.is_active === false) continue;
     const naam = (k.name ?? '').trim();
     if (naam) genoemd.set(k.id, naam);
   }
@@ -111,7 +114,7 @@ async function verstuurEen(supabase: SupabaseClient, leadId: string, nu: Date): 
       : lead.toestemming_ingetrokken_op ? 'toestemming ingetrokken'
         : !email ? 'geen bruikbaar e-mailadres'
           : oud ? 'aanvraag te oud'
-            : genoemd.size === 0 ? 'geen klant met leadbevestiging'
+            : genoemd.size === 0 ? 'geen batch met leadbevestiging'
               : null;
 
   /* Claimen: wie de rij niet kan invoegen, was te laat (of de lead is al gedaan). */
