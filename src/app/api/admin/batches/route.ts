@@ -26,6 +26,7 @@ import { adminBatchListSelect, adminBatchListSelectNoBatchTargets, isMissingBatc
 import { resolveMetaCampaignFieldsForNewLeadBatch, upsertCustomerBranchMetaDefaults } from '@/lib/metaCampaignInheritance';
 import {
   ensureCustomerHasBranch,
+  leesNicheBedrag,
   validateLeadBranchSlug,
 } from '@/lib/nicheResearch';
 import { deliveryModelForNewBatch, isCappedDeliveryModel } from '@/lib/batchDeliveryModel';
@@ -107,7 +108,7 @@ export async function POST(request: NextRequest) {
     if (!myCust) return NextResponse.json({ error: 'Geen toegang tot deze klant' }, { status: 403 });
   }
 
-  /** Zelfde productregels als portaal: €1.000, batch_size 1, branch `niche_research`. */
+  /** Zelfde productregels als portaal (batch_size 1, branch `niche_research`), maar met vrij bedrag (standaard €1.000). */
   if (batch_kind === 'niche_research') {
     if (!customer_id) {
       return NextResponse.json({ error: 'Vereiste velden ontbreken' }, { status: 400 });
@@ -126,7 +127,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: branchCheck.error }, { status: 400 });
     }
 
-    const RESEARCH_EXCL = 1000;
+    // Bedrag vrij in te vullen door admin/AM; leeg = standaard €1.000 (zoals in het portaal).
+    const bedragCheck = leesNicheBedrag(body.niche_bedrag);
+    if (!bedragCheck.ok) {
+      return NextResponse.json({ error: bedragCheck.error }, { status: 400 });
+    }
+    const RESEARCH_EXCL = bedragCheck.bedrag;
     const branchSlug = 'niche_research';
     const nicheBatchSize = 1;
     const nichePpl = RESEARCH_EXCL;

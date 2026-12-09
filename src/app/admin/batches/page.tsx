@@ -1304,7 +1304,7 @@ function BatchDetailPanel({ batchId, branches, onClose, onEdit, onListRefresh }:
 
                 {isNicheResearchBatch(batch) && (
                   <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50/60 px-3 py-2.5 text-xs text-fuchsia-950">
-                    <p className="font-medium">Onderzoeksbatch (€1.000 excl. btw)</p>
+                    <p className="font-medium">Onderzoeksbatch ({fmtCurrency(Number(batch.total_price) || 1000)} excl. btw)</p>
                     {batch.niche_title ? (
                       <p className="mt-1 font-semibold text-fuchsia-900">&ldquo;{batch.niche_title}&rdquo;</p>
                     ) : null}

@@ -23,6 +23,10 @@ import { isSellableLeadBranch } from '@/lib/branchPolicy';
 import { coerceCustomerBatchMetaCampaignIds, type MetaCampaignPick } from '@/lib/metaCampaignIds';
 import { MetaCampaignLinkerFields } from './MetaCampaignLinkerFields';
 import type { CustomerTargetRow } from '@/lib/batchTargetAreas';
+import { leesNicheBedrag, NICHE_RESEARCH_STANDAARD_BEDRAG } from '@/lib/nicheResearch';
+
+const formatEuro = (n: number) =>
+  `€${n.toLocaleString('nl-NL', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 export function metaFieldsFromPicks(picks: MetaCampaignPick[], uitgesloten?: MetaCampaignPick[], alleenEigen?: boolean) {
   const meta_campaign_ids = picks.map(p => p.id).slice(0, 10);
@@ -460,12 +464,15 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
     leads_per_day: '', dagdosering: true, leads_per_week: '', lookback_days: '3', notes: '', lead_filters: [] as LeadFilter[],
     batch_delivery: 'pipeline' as 'pipeline' | 'bulk' | 'niche_research',
     niche_title: '',
+    niche_bedrag: String(NICHE_RESEARCH_STANDAARD_BEDRAG),
     lead_branch_slug: '',
     // Standaard verstuurt het systeem direct een betaallink-mail naar de klant bij
     // een open factuur. Admin/AM kan dit hier uitvinken om alleen de factuur +
     // Mollie-checkout aan te maken zonder mail.
     send_payment_email: true,
   });
+  // Onderzoeksbedrag (niche-onderzoek): vrij in te vullen, standaard €1.000.
+  const nicheBedragCheck = leesNicheBedrag(form.niche_bedrag);
   const [externeFactuur, setExterneFactuur] = useState<ExterneFactuurStand>({ extern: false, nummer: '', bedrag: '' });
   const [saving, setSaving] = useState(false);
   const [branchFields, setBranchFields] = useState<BranchField[]>([]);
@@ -742,6 +749,10 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
         alert('Kies een klant, inbound branche en vul een duidelijke nichenaam in (minimaal 3 tekens).');
         return;
       }
+      if (!nicheBedragCheck.ok) {
+        alert(nicheBedragCheck.error);
+        return;
+      }
     } else if (!form.customer_id || !form.branch || !form.batch_size) {
       return;
     }
@@ -777,6 +788,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
             customer_id: form.customer_id,
             batch_kind: 'niche_research',
             niche_title: form.niche_title.trim(),
+            niche_bedrag: nicheBedragCheck.ok ? nicheBedragCheck.bedrag : form.niche_bedrag,
             lead_branch_slug: form.lead_branch_slug,
             is_paid: form.is_paid,
             notes: form.notes || null,
@@ -940,7 +952,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
                 }`}
               >
                 Niche-onderzoek
-                <span className="mt-0.5 block font-normal text-[10px] text-slate-600">€1.000 excl. btw · validatie + voorbereiding</span>
+                <span className="mt-0.5 block font-normal text-[10px] text-slate-600">Vrij bedrag excl. btw · validatie + voorbereiding</span>
               </button>
             </div>
           </div>
@@ -976,11 +988,39 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
                   maxLength={200}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-fuchsia-500/50"
                 />
-                <p className="mt-1 text-[10px] text-slate-500">Minimaal 3 tekens. Zelfde product als in het klantportaal (€1.000 excl. btw, 100% te crediteren in leads).</p>
+                <p className="mt-1 text-[10px] text-slate-500">Minimaal 3 tekens. Zelfde product als in het klantportaal (100% te crediteren in leads).</p>
+              </div>
+              <div>
+                <label htmlFor="niche-bedrag" className="mb-1 block text-xs font-medium text-slate-500">Onderzoeksbedrag (excl. btw) *</label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">€</span>
+                  <input
+                    id="niche-bedrag"
+                    type="text"
+                    inputMode="decimal"
+                    value={form.niche_bedrag}
+                    onChange={e => setForm(f => ({ ...f, niche_bedrag: e.target.value }))}
+                    placeholder={String(NICHE_RESEARCH_STANDAARD_BEDRAG)}
+                    aria-invalid={!nicheBedragCheck.ok}
+                    className={`w-full rounded-lg border py-2.5 pl-7 pr-3 text-sm text-slate-900 outline-none focus:border-fuchsia-500/50 ${
+                      nicheBedragCheck.ok ? 'border-slate-200' : 'border-red-300 bg-red-50/40'
+                    }`}
+                  />
+                </div>
+                {nicheBedragCheck.ok ? (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Standaard €{NICHE_RESEARCH_STANDAARD_BEDRAG.toLocaleString('nl-NL')} (zoals in het portaal). Factuur:{' '}
+                    {formatEuro(nicheBedragCheck.bedrag)} excl. btw.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[10px] font-medium text-red-600">{nicheBedragCheck.error}</p>
+                )}
               </div>
               <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50/50 px-3 py-2 text-[11px] text-fuchsia-950">
-                <p className="font-semibold">Vast pakket</p>
-                <p className="mt-0.5 text-fuchsia-900/90">1 × €1.000 excl. btw · facturatie op systeem-branche <span className="font-mono text-[10px]">niche_research</span>.</p>
+                <p className="font-semibold">Pakket</p>
+                <p className="mt-0.5 text-fuchsia-900/90">
+                  1 × {nicheBedragCheck.ok ? formatEuro(nicheBedragCheck.bedrag) : '…'} excl. btw · facturatie op systeem-branche <span className="font-mono text-[10px]">niche_research</span>.
+                </p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-500">Inbound lead-branche (Zapier) *</label>
@@ -1203,7 +1243,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
             </div>
           ) : (
             <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50/40 p-3 text-[11px] text-fuchsia-950">
-              Lookback en automatische lead-toewijzing gelden niet voor onderzoeksbatches. Eenmalig pakket à €1.000 excl. btw (zelfde als portaal).
+              Lookback en automatische lead-toewijzing gelden niet voor onderzoeksbatches. Eenmalig pakket voor het ingevulde onderzoeksbedrag excl. btw.
             </div>
           )}
 
@@ -1334,7 +1374,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
                     : form.batch_delivery === 'bulk'
                     ? 'Open factuur / betaallink voor het bulk-pakket'
                     : form.batch_delivery === 'niche_research'
-                      ? 'Open factuur / betaallink voor het onderzoekspakket (€1.000 excl. btw)'
+                      ? `Open factuur / betaallink voor het onderzoekspakket (${nicheBedragCheck.ok ? formatEuro(nicheBedragCheck.bedrag) : '…'} excl. btw)`
                       : 'Klant kan via portaal betalen'}
               </p>
             </div>
@@ -1399,7 +1439,7 @@ export function CreateBatchPanel({ branches, customers, onClose, onCreated, vast
               saving ||
               !form.customer_id ||
               (isNicheDelivery
-                ? form.niche_title.trim().length < 3
+                ? form.niche_title.trim().length < 3 || !nicheBedragCheck.ok
                 : !form.branch ||
                   form.batch_size < 1 ||
                   (isAppointments &&
