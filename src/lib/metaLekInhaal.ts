@@ -17,6 +17,7 @@ const BRANCHES: Record<string, string> = {
   zonnepanelen: 'zonnepanelen',
   laadpaal: 'laadpaal',
   airco: 'airco',
+  elektricien: 'elektricien',
 };
 
 /** Campagnes van een ander bedrijf; tellen nergens mee (zelfde regel als metaLekken.ts). */
@@ -56,6 +57,16 @@ export function lekAdvertenties(spend: SpendRegel[], binnenPerAd: ReadonlyMap<st
 
 /** Velden die we zelf vullen; de rest van het formulier gaat als antwoord in custom_fields, zoals bij Zapier. */
 const NAW = /^(full_name|name|first_name|last_name|email|phone_number|phone|telefoon.*|post_?code|zip_code|huisnummer|street_address|city|plaats.*)$/i;
+
+/**
+ * Elektricien kent één vraag: welke werkzaamheden. De formulering verschilt per
+ * formulier, dus herkennen we hem aan de naam, of aan dat het de enige vraag is.
+ */
+export function vertalingElektricien(velden: { name: string }[] | undefined): Record<string, string> {
+  const vragen = (velden ?? []).map(f => f.name).filter(n => !NAW.test(n));
+  const vraag = vragen.find(n => /werkzaamhe|klus/i.test(n)) ?? (vragen.length === 1 ? vragen[0] : null);
+  return vraag ? { [vraag]: 'werkzaamheden' } : {};
+}
 
 /** Antwoorden uit het Meta-formulier, met de vaste vertaling waar we die hebben. */
 export function antwoordenUitFormulier(

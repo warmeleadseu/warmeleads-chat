@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { antwoordenUitFormulier, brancheUitCampagne, lekAdvertenties } from '../metaLekInhaal';
+import { antwoordenUitFormulier, brancheUitCampagne, lekAdvertenties, vertalingElektricien } from '../metaLekInhaal';
 
 describe('lekkende advertenties zelf inhalen', () => {
   it('herkent de branche uit de campagnenaam', () => {
     expect(brancheUitCampagne('Thuisbatterij | Energiekompas - Enschede - Kopie')).toBe('thuisbatterij');
     expect(brancheUitCampagne('Warmtepomp | Energiekompas - Enschede 6')).toBe('warmtepomp');
+    expect(brancheUitCampagne('Elektricien | TRD Multidiensten - Ge, NB, NH, Ut, Ze, ZH - Ouwe')).toBe('elektricien');
     expect(brancheUitCampagne('Thuisbatterij partners | Werving')).toBeNull();
     expect(brancheUitCampagne('PakketAdvies | Energie')).toBeNull();
     expect(brancheUitCampagne('Iets anders')).toBeNull();
@@ -21,6 +22,14 @@ describe('lekkende advertenties zelf inhalen', () => {
     ];
     const r = lekAdvertenties(spend, new Map([['goed', 5]]));
     expect(r).toEqual([{ ad_id: 'lek', campaign_id: 'c', campaign_name: 'Thuisbatterij | Energiekompas - Enschede - Kopie', branch: 'thuisbatterij', metaLeads: 6 }]);
+  });
+
+  it('zet de vraag van elektricien op werkzaamheden', () => {
+    const naw = [{ name: 'full_name' }, { name: 'email' }, { name: 'post_code' }, { name: 'huisnummer' }];
+    expect(vertalingElektricien([...naw, { name: 'welke_werkzaamheden?' }, { name: 'wanneer?' }])).toEqual({ 'welke_werkzaamheden?': 'werkzaamheden' });
+    expect(vertalingElektricien([...naw, { name: 'waar_kunnen_we_mee_helpen?' }])).toEqual({ 'waar_kunnen_we_mee_helpen?': 'werkzaamheden' });
+    expect(vertalingElektricien([...naw, { name: 'a?' }, { name: 'b?' }])).toEqual({});
+    expect(vertalingElektricien(undefined)).toEqual({});
   });
 
   it('neemt de antwoorden over zonder naam, adres en contactgegevens', () => {

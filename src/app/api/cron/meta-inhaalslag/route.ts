@@ -8,7 +8,7 @@ import { checkLeadProfanity } from '@/lib/profanityFilter';
 import { quarantaineReden, zetInQuarantaine } from '@/lib/leadQuarantaine';
 import { calculateQualityScore } from '@/lib/leadQuality';
 import { neemCronSlot, geefCronSlotTerug } from '@/lib/cronSlot';
-import { LEK_INHAAL_DAGEN, antwoordenUitFormulier, lekAdvertenties, type SpendRegel } from '@/lib/metaLekInhaal';
+import { LEK_INHAAL_DAGEN, antwoordenUitFormulier, lekAdvertenties, vertalingElektricien, type SpendRegel } from '@/lib/metaLekInhaal';
 
 /**
  * Leads die Meta wél heeft en wij niet, alsnog inladen.
@@ -197,7 +197,8 @@ async function ronde(supabase: ReturnType<typeof createServerClient>) {
     if (!naam) { sla('geen naam'); continue; }
 
     const branch = m.branch ?? 'thuisbatterij';
-    const customFields = antwoordenUitFormulier(m.field_data, branch === 'thuisbatterij' ? VELDEN : {});
+    const vertaling = branch === 'thuisbatterij' ? VELDEN : branch === 'elektricien' ? vertalingElektricien(m.field_data) : {};
+    const customFields = antwoordenUitFormulier(m.field_data, vertaling);
 
     const telefoon = veld(m, /phone|telefoon/i) ?? '';
     const lead = await enrichLeadAddress({
