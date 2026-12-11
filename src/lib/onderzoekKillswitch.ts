@@ -101,10 +101,6 @@ export async function voerKillswitchUit(
     .select('id');
   if (!gestopt || gestopt.length === 0) return { afgegaan: false };
 
-  await reconcileBatchMetaCampaigns(supabase, batchId, 'batch_sync').catch(e =>
-    console.error('[killswitch] campagnes pauzeren mislukt:', e),
-  );
-
   await logAudit({
     adminName: SYSTEEM_NAAM,
     action: 'onderzoek_killswitch',
@@ -119,8 +115,17 @@ export async function voerKillswitchUit(
     },
   }).catch(() => {});
 
-  if (!batch.vervolg_batch_id) return { afgegaan: true, vervolg: 'geen' };
-  const vervolg = await startVervolgbatch(supabase, { id: batchId, customer_id: batch.customer_id }, batch.vervolg_batch_id);
+  /* Eerst de vervolgbatch live, dan pas de campagnes van de onderzoeksbatch
+     bijwerken: campagnes die ook aan de vervolgbatch hangen blijven zo gewoon
+     doorlopen (geen pauze van een paar seconden). De rest gaat op pauze. */
+  const vervolg = batch.vervolg_batch_id
+    ? await startVervolgbatch(supabase, { id: batchId, customer_id: batch.customer_id }, batch.vervolg_batch_id)
+    : ({ vervolg: 'geen' } as const);
+
+  await reconcileBatchMetaCampaigns(supabase, batchId, 'batch_sync').catch(e =>
+    console.error('[killswitch] campagnes pauzeren mislukt:', e),
+  );
+
   return { afgegaan: true, ...vervolg };
 }
 
