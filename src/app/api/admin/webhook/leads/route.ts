@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { veldenUitWebhook } from '@/lib/webhookVelden';
 import { createServerClient } from '@/lib/supabase';
 import { enrichLeadAddress, isValidPlace } from '@/lib/pdok';
 import { distributeLead } from '@/lib/distribution';
@@ -77,11 +78,12 @@ export async function POST(request: NextRequest) {
 
     const fieldKeys = new Set((branchFields || []).map((f: { key: string }) => f.key));
 
-    const customFields: Record<string, string> = {};
-    for (const [k, v] of Object.entries(body)) {
-      if (!COMMON_KEYS.has(k) && fieldKeys.has(k) && v) {
-        customFields[k] = String(v);
-      }
+    /* Ook een veld dat in Zapier net anders heet telt mee; wat niet past,
+       komt (alleen de namen, geen inhoud) in de logs. */
+    const uitWebhook = veldenUitWebhook(body, fieldKeys, COMMON_KEYS);
+    const customFields: Record<string, string> = uitWebhook.velden;
+    if (uitWebhook.leeg.length > 0 || uitWebhook.onbekend.length > 0) {
+      console.warn('[webhook/leads] velden niet overgenomen', JSON.stringify({ branch: branchSlug, sleutel: keyRecord.label ?? null, leeg: uitWebhook.leeg, onbekend: uitWebhook.onbekend.slice(0, 30) }));
     }
 
     // Sommige Zapier-koppelingen mappen per ongeluk een keuzevraag (bv.
