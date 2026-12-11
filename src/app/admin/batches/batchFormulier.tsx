@@ -126,6 +126,9 @@ export interface Batch {
   leadbevestiging?: boolean | null;
   /** Onderzoeksbatch: killswitch (migratie 209). */
   stop_na_leads?: number | null;
+  stop_bij_besteding?: number | string | null;
+  besteding_stand?: number | string | null;
+  besteding_bijgewerkt_op?: string | null;
   vervolg_batch_id?: string | null;
   killswitch_op?: string | null;
   /** Automatische betaalherinneringen (onbetaalde batch). */
@@ -280,6 +283,10 @@ export function vervolgKandidaten(onderzoek: Pick<Batch, 'id' | 'customer_id'>, 
 export function KillswitchField({
   stopNaLeads,
   onStopChange,
+  stopBedrag,
+  onStopBedragChange,
+  bestedingStand,
+  bestedingBijgewerktOp,
   vervolgId,
   onVervolgChange,
   kandidaten,
@@ -291,6 +298,10 @@ export function KillswitchField({
 }: {
   stopNaLeads: string;
   onStopChange: (v: string) => void;
+  stopBedrag: string;
+  onStopBedragChange: (v: string) => void;
+  bestedingStand?: number | string | null;
+  bestedingBijgewerktOp?: string | null;
   vervolgId: string;
   onVervolgChange: (v: string) => void;
   kandidaten: Batch[];
@@ -302,6 +313,8 @@ export function KillswitchField({
   disabled?: boolean;
 }) {
   const stop = parseInt(stopNaLeads, 10);
+  const bedrag = Number(stopBedrag.replace(',', '.'));
+  const actief = (Number.isFinite(stop) && stop > 0) || (Number.isFinite(bedrag) && bedrag > 0);
   const opties = huidigVervolg && !kandidaten.some(k => k.id === huidigVervolg.id) ? [huidigVervolg, ...kandidaten] : kandidaten;
   const naam = (b: Batch) => {
     const br = branches.find(x => x.slug === b.branch)?.name ?? b.branch;
@@ -309,7 +322,7 @@ export function KillswitchField({
     return `${br} · ${b.batch_size} leads · ${status} · aangemaakt ${new Date(b.created_at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`;
   };
   return (
-    <div className={`rounded-xl border p-3.5 ${Number.isFinite(stop) && stop > 0 ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} ${disabled ? 'opacity-60' : ''}`}>
+    <div className={`rounded-xl border p-3.5 ${actief ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} ${disabled ? 'opacity-60' : ''}`}>
       <span className="text-sm font-semibold text-slate-800">Killswitch</span>
       {killswitchOp ? (
         <p className="mt-1 text-xs leading-relaxed text-rose-700">
@@ -317,7 +330,7 @@ export function KillswitchField({
         </p>
       ) : (
         <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-          Bij dit aantal leads stopt de batch: hij wordt voltooid en de gekoppelde campagnes gaan op pauze. Leeg laten = doorlopend.
+          Bij het aantal leads óf het bedrag aan advertentie-uitgaven (wat het eerst gehaald wordt) stopt de batch: hij wordt voltooid en de gekoppelde campagnes gaan op pauze. Beide leeg = doorlopend.
         </p>
       )}
       <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -335,6 +348,24 @@ export function KillswitchField({
           <p className="mt-1 text-[10px] text-slate-500">Nu {geleverd} geleverd.</p>
         </div>
         <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Of stop bij besteding (€)</label>
+          <input
+            type="number"
+            min={1}
+            step="0.01"
+            value={stopBedrag}
+            disabled={disabled}
+            onChange={e => onStopBedragChange(e.target.value)}
+            placeholder="Geen bedraggrens"
+            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-purple/50 disabled:cursor-not-allowed"
+          />
+          <p className="mt-1 text-[10px] text-slate-500">
+            {bestedingStand !== null && bestedingStand !== undefined && bestedingBijgewerktOp
+              ? `Nu € ${Number(bestedingStand).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} uitgegeven (stand ${new Date(bestedingBijgewerktOp).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}).`
+              : 'Uitgaven van de gekoppelde campagnes sinds de start, elk kwartier uit Meta.'}
+          </p>
+        </div>
+        <div className="sm:col-span-2">
           <label className="mb-1 block text-xs font-medium text-slate-500">Daarna starten</label>
           <select
             value={vervolgId}
@@ -458,13 +489,15 @@ export function DagdoseringKeuze({ aan, onChange }: { aan: boolean; onChange: (v
   );
 }
 
-export function batchProgressProps(b: Pick<Batch, 'delivery_model' | 'batch_kind' | 'batch_size' | 'leads_delivered'> & { stop_na_leads?: number | null }) {
+export function batchProgressProps(b: Pick<Batch, 'delivery_model' | 'batch_kind' | 'batch_size' | 'leads_delivered'> & { stop_na_leads?: number | null; stop_bij_besteding?: number | string | null; besteding_stand?: number | string | null }) {
   return {
     delivery_model: b.delivery_model,
     batch_kind: b.batch_kind,
     batch_size: b.batch_size,
     leads_delivered: b.leads_delivered,
     stop_na_leads: b.stop_na_leads ?? null,
+    stop_bij_besteding: b.stop_bij_besteding ?? null,
+    besteding_stand: b.besteding_stand ?? null,
   };
 }
 export interface BranchOption { slug: string; name: string; color: string; is_active: boolean; is_partner_branch?: boolean }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { killswitchMoetAfgaan, leesStopNaLeads, stopAantalBereikt, vervolgbatchFout } from '../onderzoekKillswitch';
+import { bestedingGrensBereikt, bestedingVanaf, killswitchMoetAfgaan, leesStopBijBesteding, leesStopNaLeads, stopAantalBereikt, vervolgbatchFout } from '../onderzoekKillswitch';
 import { getBatchProgressView } from '../batchDeliveryModel';
 
 const onderzoek = { batch_kind: 'niche_research', status: 'active', stop_na_leads: 50, leads_delivered: 49, killswitch_op: null };
@@ -64,5 +64,46 @@ describe('voortgang onderzoeksbatch', () => {
     const v = getBatchProgressView({ batch_kind: 'niche_research', batch_size: 1, leads_delivered: 33 });
     expect(v.primaryLabel).toBe('33 onderzoeksleads');
     expect(v.secondaryLabel).toBeNull();
+  });
+});
+
+describe('bedraggrens (of-of met het aantal leads)', () => {
+  const b = { batch_kind: 'niche_research', status: 'active', stop_na_leads: 80, leads_delivered: 40, stop_bij_besteding: '1600.00', besteding_stand: '416.22', killswitch_op: null };
+
+  it('gaat af bij welke grens het eerst gehaald wordt', () => {
+    expect(killswitchMoetAfgaan(b)).toBe(false);
+    expect(killswitchMoetAfgaan({ ...b, besteding_stand: '1600.00' })).toBe(true);
+    expect(killswitchMoetAfgaan({ ...b, besteding_stand: 1612.4 })).toBe(true);
+    expect(killswitchMoetAfgaan({ ...b, leads_delivered: 80 })).toBe(true);
+  });
+
+  it('werkt ook met alleen een bedraggrens', () => {
+    expect(killswitchMoetAfgaan({ ...b, stop_na_leads: null, leads_delivered: 500 })).toBe(false);
+    expect(killswitchMoetAfgaan({ ...b, stop_na_leads: null, besteding_stand: 1700 })).toBe(true);
+  });
+
+  it('gaat niet af zonder opgehaalde stand', () => {
+    expect(bestedingGrensBereikt({ batch_kind: 'niche_research', stop_bij_besteding: 1600, besteding_stand: null })).toBe(false);
+    expect(bestedingGrensBereikt({ batch_kind: 'leads', stop_bij_besteding: 1600, besteding_stand: 2000 })).toBe(false);
+  });
+
+  it('leest het bedrag', () => {
+    expect(leesStopBijBesteding('')).toEqual({ ok: true, waarde: null });
+    expect(leesStopBijBesteding('1600')).toEqual({ ok: true, waarde: 1600 });
+    expect(leesStopBijBesteding('1599,955')).toEqual({ ok: true, waarde: 1599.96 });
+    expect(leesStopBijBesteding(0).ok).toBe(false);
+    expect(leesStopBijBesteding('veel').ok).toBe(false);
+  });
+
+  it('telt vanaf de aanmaakdag in Nederlandse tijd, of de latere startdatum', () => {
+    expect(bestedingVanaf({ created_at: '2026-12-09T13:17:38Z' })).toBe('2026-12-09');
+    expect(bestedingVanaf({ created_at: '2026-12-09T23:30:00Z' })).toBe('2026-12-10');
+    expect(bestedingVanaf({ created_at: '2026-12-09T13:17:38Z', starts_at: '2026-12-12T08:00:00Z' })).toBe('2026-12-12');
+  });
+
+  it('toont beide grenzen in de voortgang', () => {
+    const v = getBatchProgressView({ batch_kind: 'niche_research', batch_size: 1, leads_delivered: 40, stop_na_leads: 80, stop_bij_besteding: '1600.00', besteding_stand: '416.22' });
+    expect(v.primaryLabel).toBe('40 / 80 onderzoeksleads');
+    expect(v.secondaryLabel).toBe('Stopt bij 80 leads of €416 / €1.600');
   });
 });

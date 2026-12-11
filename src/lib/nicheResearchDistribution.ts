@@ -9,7 +9,7 @@ import { targetCountryAllowsLead } from './targetCountryMatch';
 import { effectiveMaxAssignments, recentDistinctCustomerIds } from './assignmentCap';
 import { laadInterneKlantIds, zonderInterneKlanten } from './interneKlanten';
 import { MIRROR_ASSIGNMENT_SOURCE } from './masterPortalMirror';
-import { stopAantalBereikt } from './onderzoekKillswitch';
+import { killswitchGrensBereikt } from './onderzoekKillswitch';
 
 type NicheResearchBatch = {
   id: string;
@@ -18,6 +18,8 @@ type NicheResearchBatch = {
   leads_delivered: number | null;
   starts_at: string | null;
   stop_na_leads?: number | null;
+  stop_bij_besteding?: number | string | null;
+  besteding_stand?: number | string | null;
   customers: { id: string; is_active: boolean; portal_active: boolean };
 };
 
@@ -146,7 +148,7 @@ export async function tryAssignLeadToNicheResearchBatch(
   const { data: batches } = await supabase
     .from('customer_batches')
     .select(
-      'id, customer_id, batch_size, leads_delivered, starts_at, stop_na_leads, customers!inner(id, is_active, portal_active)',
+      'id, customer_id, batch_size, leads_delivered, starts_at, stop_na_leads, stop_bij_besteding, besteding_stand, customers!inner(id, is_active, portal_active)',
     )
     .eq('batch_kind', 'niche_research')
     .eq('lead_branch_slug', lead.branch)
@@ -185,7 +187,7 @@ export async function tryAssignLeadToNicheResearchBatch(
     if (assignedCustomerIds.has(batch.customer_id)) continue;
     if (batch.starts_at && new Date(batch.starts_at) > now) continue;
     /* Killswitch gehaald maar nog niet verwerkt: geen lead meer. */
-    if (stopAantalBereikt({ batch_kind: 'niche_research', stop_na_leads: batch.stop_na_leads, leads_delivered: batch.leads_delivered })) continue;
+    if (killswitchGrensBereikt({ batch_kind: 'niche_research', stop_na_leads: batch.stop_na_leads, leads_delivered: batch.leads_delivered, stop_bij_besteding: batch.stop_bij_besteding, besteding_stand: batch.besteding_stand })) continue;
 
     const overrideTargets = batchTargetsByBatch.get(batch.id) || [];
     const custTargets: NicheResearchTarget[] =

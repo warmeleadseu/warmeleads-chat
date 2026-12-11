@@ -3,15 +3,21 @@ import { isNicheResearchBatchKind, isPipelineBatchKind } from './batchKind';
 import { batchMagLeveren } from './doorlopenRegels';
 import { reconcileBatchMetaCampaigns } from './metaBatchCampaignSync';
 import { logAudit } from './audit';
+import { getMetaCredentials, META_GRAPH_URL } from './meta';
+import { normalizeCampaignIds } from './metaBatchCampaignSync';
 
 /**
- * Killswitch voor onderzoeksbatches (migratie 209).
+ * Killswitch voor onderzoeksbatches (migraties 209 en 210).
  *
  * Een onderzoeksbatch loopt standaard door. Met `stop_na_leads` stopt hij bij
  * dat aantal geleverde leads: status voltooid, waardoor de verdeling hem
  * overslaat en de Meta-sync zijn campagnes op pauze zet (behalve campagnes die
  * een andere actieve batch nog gebruikt). Is er een `vervolg_batch_id`, dan
  * gaat die vooraf klaargezette gewone batch op hetzelfde moment live.
+ *
+ * Daarnaast kan `stop_bij_besteding` (euro) gelden: de uitgaven van de
+ * gekoppelde campagnes sinds de start van de batch. Beide grenzen gelden
+ * tegelijk; welke het eerst gehaald wordt, laat de killswitch afgaan.
  */
 
 const SYSTEEM_NAAM = 'Systeem (killswitch onderzoeksbatch)';
@@ -23,6 +29,8 @@ export type KillswitchBatch = {
   status?: string | null;
   stop_na_leads?: number | null;
   leads_delivered?: number | null;
+  stop_bij_besteding?: number | string | null;
+  besteding_stand?: number | string | null;
   killswitch_op?: string | null;
 };
 
@@ -36,6 +44,31 @@ export function leesStopNaLeads(raw: unknown): { ok: true; waarde: number | null
   return { ok: true, waarde: n };
 }
 
+/** Leest een ingevuld bedrag: leeg → null, anders euro's > 0 (afgerond op centen). */
+export function leesStopBijBesteding(raw: unknown): { ok: true; waarde: number | null } | { ok: false; fout: string } {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, waarde: null };
+  const n = typeof raw === 'number' ? raw : Number(String(raw).trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0 || n > 1_000_000) {
+    return { ok: false, fout: 'Het stopbedrag moet een bedrag boven € 0 zijn (of leeg voor geen bedraggrens).' };
+  }
+  return { ok: true, waarde: Math.round(n * 100) / 100 };
+}
+
+/** Is het stopbedrag gehaald volgens de laatst opgehaalde besteding? (los van de status) */
+export function bestedingGrensBereikt(b: Pick<KillswitchBatch, 'batch_kind' | 'stop_bij_besteding' | 'besteding_stand'>): boolean {
+  if (!isNicheResearchBatchKind(b.batch_kind)) return false;
+  const grens = Number(b.stop_bij_besteding);
+  if (!Number.isFinite(grens) || grens <= 0) return false;
+  if (b.besteding_stand === null || b.besteding_stand === undefined) return false;
+  const stand = Number(b.besteding_stand);
+  return Number.isFinite(stand) && stand >= grens;
+}
+
+/** Leads- óf bedraggrens gehaald. */
+export function killswitchGrensBereikt(b: KillswitchBatch): boolean {
+  return stopAantalBereikt(b) || bestedingGrensBereikt(b);
+}
+
 /** Is het stopaantal gehaald? (los van de status) */
 export function stopAantalBereikt(b: Pick<KillswitchBatch, 'batch_kind' | 'stop_na_leads' | 'leads_delivered'>): boolean {
   if (!isNicheResearchBatchKind(b.batch_kind)) return false;
@@ -46,7 +79,7 @@ export function stopAantalBereikt(b: Pick<KillswitchBatch, 'batch_kind' | 'stop_
 
 /** Moet de killswitch nu afgaan? Alleen actieve onderzoeksbatches, en maar één keer. */
 export function killswitchMoetAfgaan(b: KillswitchBatch): boolean {
-  return b.status === 'active' && !b.killswitch_op && stopAantalBereikt(b);
+  return b.status === 'active' && !b.killswitch_op && killswitchGrensBereikt(b);
 }
 
 export type VervolgKandidaat = {
@@ -86,7 +119,7 @@ export async function voerKillswitchUit(
 ): Promise<KillswitchUitkomst> {
   const { data: batch, error } = await supabase
     .from('customer_batches')
-    .select('id, customer_id, branch, batch_kind, status, stop_na_leads, leads_delivered, killswitch_op, vervolg_batch_id')
+    .select('id, customer_id, branch, batch_kind, status, stop_na_leads, leads_delivered, stop_bij_besteding, besteding_stand, killswitch_op, vervolg_batch_id')
     .eq('id', batchId)
     .maybeSingle();
   if (error || !batch || !killswitchMoetAfgaan(batch)) return { afgegaan: false };
@@ -110,6 +143,9 @@ export async function voerKillswitchUit(
       customer_id: batch.customer_id,
       stop_na_leads: batch.stop_na_leads,
       leads_delivered: batch.leads_delivered,
+      stop_bij_besteding: batch.stop_bij_besteding ?? null,
+      besteding_stand: batch.besteding_stand ?? null,
+      grens: stopAantalBereikt(batch) ? 'leads' : 'besteding',
       bron,
       vervolg_batch_id: batch.vervolg_batch_id ?? null,
     },
@@ -193,21 +229,77 @@ async function startVervolgbatch(
   return { vervolg: 'gestart' };
 }
 
-/** Vangnet voor de cron: actieve onderzoeksbatches waarvan het stopaantal al gehaald is. */
+/** Datum (Europe/Amsterdam, YYYY-MM-DD) vanaf wanneer de besteding meetelt: start of aanmaak van de batch. */
+export function bestedingVanaf(b: { created_at: string; starts_at?: string | null }): string {
+  const start = b.starts_at && new Date(b.starts_at) > new Date(b.created_at) ? b.starts_at : b.created_at;
+  return new Date(start).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+}
+
+/** Totale besteding (euro) van deze campagnes van `sinds` t/m vandaag, live uit Meta. */
+export async function haalCampagneBestedingOp(campaignIds: string[], sinds: string): Promise<number> {
+  const ids = normalizeCampaignIds(campaignIds);
+  if (ids.length === 0) return 0;
+  const cred = await getMetaCredentials();
+  if (!cred?.accessToken || !cred.adAccountId) throw new Error('Meta API niet geconfigureerd (token / ad account)');
+  const account = cred.adAccountId.trim().startsWith('act_') ? cred.adAccountId.trim() : `act_${cred.adAccountId.trim()}`;
+  const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  let url: string | null =
+    `${META_GRAPH_URL}/${account}/insights?` +
+    new URLSearchParams({
+      fields: 'campaign_id,spend',
+      level: 'campaign',
+      time_range: JSON.stringify({ since: sinds, until: vandaag < sinds ? sinds : vandaag }),
+      filtering: JSON.stringify([{ field: 'campaign.id', operator: 'IN', value: ids }]),
+      limit: '100',
+      access_token: cred.accessToken,
+    }).toString();
+  let totaal = 0;
+  while (url) {
+    const res: Response = await fetch(url);
+    const json = (await res.json().catch(() => ({}))) as { data?: { spend?: string }[]; paging?: { next?: string }; error?: { message?: string } };
+    if (!res.ok || json.error) throw new Error(`Meta insights: ${json.error?.message || `HTTP ${res.status}`}`);
+    for (const r of json.data ?? []) totaal += Number(r.spend) || 0;
+    url = json.paging?.next ?? null;
+  }
+  return Math.round(totaal * 100) / 100;
+}
+
+/** Haalt de besteding van een onderzoeksbatch op en slaat hem op. Geeft de nieuwe stand terug. */
+export async function werkBestedingBij(
+  supabase: SupabaseClient,
+  b: { id: string; created_at: string; starts_at?: string | null; meta_campaign_ids?: unknown },
+): Promise<number> {
+  const stand = await haalCampagneBestedingOp(normalizeCampaignIds(b.meta_campaign_ids), bestedingVanaf(b));
+  await supabase
+    .from('customer_batches')
+    .update({ besteding_stand: stand, besteding_bijgewerkt_op: new Date().toISOString() })
+    .eq('id', b.id);
+  return stand;
+}
+
+/**
+ * Cron (elk kwartier): werkt de besteding bij van actieve onderzoeksbatches met
+ * een bedraggrens en laat de killswitch afgaan bij batches die een grens haalden.
+ */
 export async function controleerKillswitches(supabase: SupabaseClient): Promise<{ afgegaan: string[]; fouten: string[] }> {
   const afgegaan: string[] = [];
   const fouten: string[] = [];
   const { data, error } = await supabase
     .from('customer_batches')
-    .select('id, batch_kind, status, stop_na_leads, leads_delivered, killswitch_op')
+    .select('id, batch_kind, status, stop_na_leads, leads_delivered, stop_bij_besteding, besteding_stand, killswitch_op, created_at, starts_at, meta_campaign_ids')
     .eq('batch_kind', 'niche_research')
     .eq('status', 'active')
-    .not('stop_na_leads', 'is', null)
+    .or('stop_na_leads.not.is.null,stop_bij_besteding.not.is.null')
     .limit(100);
   if (error) return { afgegaan, fouten: [error.message] };
   for (const b of data ?? []) {
-    if (!killswitchMoetAfgaan(b)) continue;
     try {
+      let rij: KillswitchBatch = b;
+      if (b.stop_bij_besteding !== null && !b.killswitch_op) {
+        const stand = await werkBestedingBij(supabase, b);
+        rij = { ...b, besteding_stand: stand };
+      }
+      if (!killswitchMoetAfgaan(rij)) continue;
       const u = await voerKillswitchUit(supabase, b.id, 'cron');
       if (u.afgegaan) afgegaan.push(b.id);
     } catch (e) {

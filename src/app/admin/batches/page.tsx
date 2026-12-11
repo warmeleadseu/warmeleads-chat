@@ -1667,6 +1667,7 @@ function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSa
   /* undefined = migratie 209 nog niet toegepast: dan geen killswitch. */
   const killswitchBeschikbaar = isNicheResearch && batch.stop_na_leads !== undefined;
   const [stopNaLeads, setStopNaLeads] = useState(() => (batch.stop_na_leads ? String(batch.stop_na_leads) : ''));
+  const [stopBedrag, setStopBedrag] = useState(() => (batch.stop_bij_besteding ? String(Number(batch.stop_bij_besteding)) : ''));
   const [vervolgId, setVervolgId] = useState(() => batch.vervolg_batch_id ?? '');
   const [externeFactuur, setExterneFactuur] = useState<ExterneFactuurStand>(() => beginStand(batch));
   /* Echt via Mollie betaald: dan valt er niets te kiezen. */
@@ -1848,6 +1849,21 @@ function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSa
           }
           payload.stop_na_leads = stop;
         }
+        const bedrag = stopBedrag.trim() ? Number(stopBedrag.replace(',', '.')) : null;
+        if (bedrag !== null && (!Number.isFinite(bedrag) || bedrag <= 0)) {
+          alert('Vul bij de killswitch een bedrag boven € 0 in, of laat het leeg.');
+          setSaving(false);
+          return;
+        }
+        const bedragVoor = batch.stop_bij_besteding != null ? Number(batch.stop_bij_besteding) : null;
+        if (bedrag !== bedragVoor) {
+          const stand = batch.besteding_stand != null ? Number(batch.besteding_stand) : null;
+          if (bedrag !== null && stand !== null && stand >= bedrag && batch.status === 'active' && !batch.killswitch_op) {
+            const ok = confirm(`Er is al € ${stand.toLocaleString('nl-NL')} uitgegeven. De batch stopt dan meteen, de campagnes gaan op pauze${vervolgId ? ' en de vervolgbatch start' : ''}. Doorgaan?`);
+            if (!ok) { setSaving(false); return; }
+          }
+          payload.stop_bij_besteding = bedrag;
+        }
         if (vervolgId !== (batch.vervolg_batch_id ?? '')) payload.vervolg_batch_id = vervolgId || null;
       }
       const res = await adminFetch('/api/admin/batches', {
@@ -1983,6 +1999,10 @@ function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSa
             <KillswitchField
               stopNaLeads={stopNaLeads}
               onStopChange={setStopNaLeads}
+              stopBedrag={stopBedrag}
+              onStopBedragChange={setStopBedrag}
+              bestedingStand={batch.besteding_stand}
+              bestedingBijgewerktOp={batch.besteding_bijgewerkt_op}
               vervolgId={vervolgId}
               onVervolgChange={setVervolgId}
               kandidaten={vervolgKandidaten(batch, alleBatches)}

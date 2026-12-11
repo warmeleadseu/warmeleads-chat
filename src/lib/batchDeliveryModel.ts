@@ -43,6 +43,9 @@ export type BatchProgressInput = {
   leads_delivered: number | null;
   /** Onderzoeksbatch met killswitch: stopt bij dit aantal. */
   stop_na_leads?: number | null;
+  /** Onderzoeksbatch: stopt ook bij dit bedrag aan advertentie-uitgaven. */
+  stop_bij_besteding?: number | string | null;
+  besteding_stand?: number | string | null;
 };
 
 export type BatchProgressView = {
@@ -64,15 +67,18 @@ export function getBatchProgressView(input: BatchProgressInput): BatchProgressVi
   if (model === 'unlimited') {
     const word = delivered === 1 ? 'onderzoekslead' : 'onderzoeksleads';
     const stop = Math.max(0, Number(input.stop_na_leads) || 0);
-    if (stop > 0) {
+    const grens = Math.max(0, Number(input.stop_bij_besteding) || 0);
+    const euro = (n: number) => `€${Math.round(n).toLocaleString('nl-NL')}`;
+    const bedragLabel = grens > 0 ? `${euro(Number(input.besteding_stand) || 0)} / ${euro(grens)}` : null;
+    if (stop > 0 || grens > 0) {
       return {
         model,
-        primaryLabel: `${delivered} / ${stop} onderzoeksleads`,
-        secondaryLabel: `Stopt bij ${stop}`,
+        primaryLabel: stop > 0 ? `${delivered} / ${stop} onderzoeksleads` : `${delivered} ${word}`,
+        secondaryLabel: bedragLabel ? `Stopt bij ${stop > 0 ? `${stop} leads of ` : ''}${bedragLabel}` : `Stopt bij ${stop}`,
         progressPercent: null,
         showOverdelivery: false,
         overdeliveryLabel: null,
-        remaining: Math.max(0, stop - delivered),
+        remaining: stop > 0 ? Math.max(0, stop - delivered) : null,
         sortProgress: delivered,
       };
     }
