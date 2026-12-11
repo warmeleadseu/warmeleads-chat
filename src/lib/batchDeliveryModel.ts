@@ -41,6 +41,8 @@ export type BatchProgressInput = {
   batch_kind?: string | null;
   batch_size: number;
   leads_delivered: number | null;
+  /** Onderzoeksbatch met killswitch: stopt bij dit aantal. */
+  stop_na_leads?: number | null;
 };
 
 export type BatchProgressView = {
@@ -61,6 +63,19 @@ export function getBatchProgressView(input: BatchProgressInput): BatchProgressVi
 
   if (model === 'unlimited') {
     const word = delivered === 1 ? 'onderzoekslead' : 'onderzoeksleads';
+    const stop = Math.max(0, Number(input.stop_na_leads) || 0);
+    if (stop > 0) {
+      return {
+        model,
+        primaryLabel: `${delivered} / ${stop} onderzoeksleads`,
+        secondaryLabel: `Stopt bij ${stop}`,
+        progressPercent: null,
+        showOverdelivery: false,
+        overdeliveryLabel: null,
+        remaining: Math.max(0, stop - delivered),
+        sortProgress: delivered,
+      };
+    }
     return {
       model,
       primaryLabel: `${delivered} ${word}`,

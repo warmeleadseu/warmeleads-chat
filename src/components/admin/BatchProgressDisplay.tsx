@@ -30,7 +30,7 @@ export function BatchProgressDisplay({
           {view.primaryLabel}
         </span>
         <span className="rounded-full bg-fuchsia-100 px-2 py-0.5 text-[10px] font-medium text-fuchsia-800">
-          Doorlopend
+          {view.secondaryLabel ?? 'Doorlopend'}
         </span>
       </div>
     );

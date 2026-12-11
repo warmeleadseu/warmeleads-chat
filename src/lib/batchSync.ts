@@ -4,6 +4,7 @@ import { isPipelineBatchKind } from './batchKind';
 import { isCappedDeliveryModel } from './batchDeliveryModel';
 import { reconcileBatchMetaCampaigns } from './metaBatchCampaignSync';
 import { countDistinctLeadsForBatch } from './batchDelivered';
+import { voerKillswitchUit } from './onderzoekKillswitch';
 
 /**
  * Count actual lead_assignments for a batch, add external offset,
@@ -21,7 +22,7 @@ export async function syncBatchDelivered(
 
   const { data: batch } = await supabase
     .from('customer_batches')
-    .select('batch_size, status, leads_delivered_external, batch_kind, delivery_model, is_paid, op_factuur')
+    .select('batch_size, status, leads_delivered_external, batch_kind, delivery_model, is_paid, op_factuur, stop_na_leads')
     .eq('id', batchId)
     .single();
 
@@ -74,7 +75,14 @@ export async function syncBatchDelivered(
     .update(updates)
     .eq('id', batchId);
 
-  reconcileBatchMetaCampaigns(supabase, batchId, 'batch_sync').catch(() => {});
+  /* Onderzoeksbatch met killswitch: bij het stopaantal stoppen (en de
+     vervolgbatch starten). Pauzeert zelf de campagnes. */
+  const stopNa = Number((batch as { stop_na_leads?: number | null }).stop_na_leads) || 0;
+  if (!capped && stopNa > 0 && delivered >= stopNa && batch.status === 'active') {
+    await voerKillswitchUit(supabase, batchId, 'levering').catch(e => console.error('[batchSync] killswitch mislukt:', e));
+  } else {
+    reconcileBatchMetaCampaigns(supabase, batchId, 'batch_sync').catch(() => {});
+  }
 
   if (isPipelineBatchKind((batch as { batch_kind?: string }).batch_kind)) {
     checkBatchMilestones(supabase, batchId, delivered, batch.batch_size).catch(() => {});

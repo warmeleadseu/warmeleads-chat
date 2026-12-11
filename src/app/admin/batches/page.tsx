@@ -67,6 +67,8 @@ import {
   directLabel,
   DirectLeverenField,
   LeadbevestigingField,
+  KillswitchField,
+  vervolgKandidaten,
   DagdoseringKeuze,
   batchProgressProps,
   BranchOption,
@@ -649,6 +651,7 @@ export default function BatchesPage() {
         {editBatch && (
           <EditBatchPanel
             batch={editBatch}
+            alleBatches={batches}
             branches={branches}
             customers={customers}
             onClose={() => setEditBatch(null)}
@@ -1654,13 +1657,17 @@ function BatchDetailPanel({ batchId, branches, onClose, onEdit, onListRefresh }:
 }
 
 /* ─── Edit Panel ──────────────────────────────────────────── */
-function EditBatchPanel({ batch, branches, customers, onClose, onSaved }: {
-  batch: Batch; branches: BranchOption[]; customers: Customer[];
+function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSaved }: {
+  batch: Batch; alleBatches: Batch[]; branches: BranchOption[]; customers: Customer[];
   onClose: () => void; onSaved: () => void;
 }) {
   const isNicheResearch = isNicheResearchBatch(batch);
   const initStartsAt = batch.starts_at ? new Date(batch.starts_at) : null;
   const [leadBranchSlug, setLeadBranchSlug] = useState(batch.lead_branch_slug || '');
+  /* undefined = migratie 209 nog niet toegepast: dan geen killswitch. */
+  const killswitchBeschikbaar = isNicheResearch && batch.stop_na_leads !== undefined;
+  const [stopNaLeads, setStopNaLeads] = useState(() => (batch.stop_na_leads ? String(batch.stop_na_leads) : ''));
+  const [vervolgId, setVervolgId] = useState(() => batch.vervolg_batch_id ?? '');
   const [externeFactuur, setExterneFactuur] = useState<ExterneFactuurStand>(() => beginStand(batch));
   /* Echt via Mollie betaald: dan valt er niets te kiezen. */
   const betaaldViaMollie = (batch.mollie_payment_id ?? '').startsWith('tr_');
@@ -1827,6 +1834,22 @@ function EditBatchPanel({ batch, branches, customers, onClose, onSaved }: {
       if (isNicheResearch) {
         payload.lead_branch_slug = leadBranchSlug;
       }
+      if (killswitchBeschikbaar && magDirectWijzigen) {
+        const stop = stopNaLeads.trim() ? parseInt(stopNaLeads, 10) : null;
+        if (stop !== null && (!Number.isFinite(stop) || stop < 1)) {
+          alert('Vul bij de killswitch een aantal van minimaal 1 in, of laat het leeg.');
+          setSaving(false);
+          return;
+        }
+        if (stop !== (batch.stop_na_leads ?? null)) {
+          if (stop !== null && stop <= form.leads_delivered && batch.status === 'active' && !batch.killswitch_op) {
+            const ok = confirm(`Er zijn al ${form.leads_delivered} leads geleverd. De batch stopt dan meteen, de campagnes gaan op pauze${vervolgId ? ' en de vervolgbatch start' : ''}. Doorgaan?`);
+            if (!ok) { setSaving(false); return; }
+          }
+          payload.stop_na_leads = stop;
+        }
+        if (vervolgId !== (batch.vervolg_batch_id ?? '')) payload.vervolg_batch_id = vervolgId || null;
+      }
       const res = await adminFetch('/api/admin/batches', {
         method: 'PUT',
         body: JSON.stringify(payload),
@@ -1955,6 +1978,21 @@ function EditBatchPanel({ batch, branches, customers, onClose, onSaved }: {
             </div>
             )}
           </div>
+
+          {killswitchBeschikbaar && (
+            <KillswitchField
+              stopNaLeads={stopNaLeads}
+              onStopChange={setStopNaLeads}
+              vervolgId={vervolgId}
+              onVervolgChange={setVervolgId}
+              kandidaten={vervolgKandidaten(batch, alleBatches)}
+              huidigVervolg={alleBatches.find(b => b.id === batch.vervolg_batch_id) ?? null}
+              geleverd={batch.leads_delivered}
+              killswitchOp={batch.killswitch_op}
+              branches={branches}
+              disabled={!magDirectWijzigen || !!batch.killswitch_op}
+            />
+          )}
 
           {/* Extra leads toevoegen (compensatie) */}
           {!isNicheResearch && (

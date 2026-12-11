@@ -124,6 +124,10 @@ export interface Batch {
   direct_leveren?: string | null;
   /** Ontbreekt zolang migratie 208 niet is toegepast. */
   leadbevestiging?: boolean | null;
+  /** Onderzoeksbatch: killswitch (migratie 209). */
+  stop_na_leads?: number | null;
+  vervolg_batch_id?: string | null;
+  killswitch_op?: string | null;
   /** Automatische betaalherinneringen (onbetaalde batch). */
   betaalherinneringen?: boolean | null;
   betaalherinnering_stap?: number | null;
@@ -255,6 +259,105 @@ export function LeadbevestigingField({
   );
 }
 
+const VERVOLG_STATUS_LABEL: Record<string, string> = { paused: 'gepauzeerd', pending_payment: 'wacht op betaling' };
+
+/** Gewone batches van dezelfde klant die als vervolgbatch klaar kunnen staan. */
+export function vervolgKandidaten(onderzoek: Pick<Batch, 'id' | 'customer_id'>, alle: Batch[]): Batch[] {
+  return alle.filter(
+    b =>
+      b.id !== onderzoek.id &&
+      b.customer_id === onderzoek.customer_id &&
+      (b.batch_kind ?? 'leads') === 'leads' &&
+      (b.status === 'paused' || b.status === 'pending_payment'),
+  );
+}
+
+/**
+ * Killswitch voor onderzoeksbatches: stop bij een zelf gekozen aantal leads
+ * (batch voltooid, campagnes op pauze) en start dan eventueel een klaargezette
+ * gewone batch. Zie src/lib/onderzoekKillswitch.ts.
+ */
+export function KillswitchField({
+  stopNaLeads,
+  onStopChange,
+  vervolgId,
+  onVervolgChange,
+  kandidaten,
+  huidigVervolg,
+  geleverd,
+  killswitchOp,
+  branches,
+  disabled,
+}: {
+  stopNaLeads: string;
+  onStopChange: (v: string) => void;
+  vervolgId: string;
+  onVervolgChange: (v: string) => void;
+  kandidaten: Batch[];
+  /** De al gekozen vervolgbatch, ook als die inmiddels geen kandidaat meer is. */
+  huidigVervolg: Batch | null;
+  geleverd: number;
+  killswitchOp?: string | null;
+  branches: BranchOption[];
+  disabled?: boolean;
+}) {
+  const stop = parseInt(stopNaLeads, 10);
+  const opties = huidigVervolg && !kandidaten.some(k => k.id === huidigVervolg.id) ? [huidigVervolg, ...kandidaten] : kandidaten;
+  const naam = (b: Batch) => {
+    const br = branches.find(x => x.slug === b.branch)?.name ?? b.branch;
+    const status = VERVOLG_STATUS_LABEL[b.status] ?? b.status;
+    return `${br} · ${b.batch_size} leads · ${status} · aangemaakt ${new Date(b.created_at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`;
+  };
+  return (
+    <div className={`rounded-xl border p-3.5 ${Number.isFinite(stop) && stop > 0 ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} ${disabled ? 'opacity-60' : ''}`}>
+      <span className="text-sm font-semibold text-slate-800">Killswitch</span>
+      {killswitchOp ? (
+        <p className="mt-1 text-xs leading-relaxed text-rose-700">
+          Afgegaan op {new Date(killswitchOp).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+        </p>
+      ) : (
+        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+          Bij dit aantal leads stopt de batch: hij wordt voltooid en de gekoppelde campagnes gaan op pauze. Leeg laten = doorlopend.
+        </p>
+      )}
+      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Stop bij … leads</label>
+          <input
+            type="number"
+            min={1}
+            value={stopNaLeads}
+            disabled={disabled}
+            onChange={e => onStopChange(e.target.value)}
+            placeholder="Doorlopend"
+            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-purple/50 disabled:cursor-not-allowed"
+          />
+          <p className="mt-1 text-[10px] text-slate-500">Nu {geleverd} geleverd.</p>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Daarna starten</label>
+          <select
+            value={vervolgId}
+            disabled={disabled}
+            onChange={e => onVervolgChange(e.target.value)}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-purple/50 disabled:cursor-not-allowed"
+          >
+            <option value="">Geen vervolgbatch</option>
+            {opties.map(b => (
+              <option key={b.id} value={b.id}>{naam(b)}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-[10px] text-slate-500">
+            {opties.length === 0
+              ? 'Zet eerst een gewone batch voor deze klant klaar op gepauzeerd.'
+              : 'Gaat live zodra de killswitch afgaat (onbetaald: na betaling).'}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function DirectLeverenField({
   stand,
   onChange,
@@ -355,12 +458,13 @@ export function DagdoseringKeuze({ aan, onChange }: { aan: boolean; onChange: (v
   );
 }
 
-export function batchProgressProps(b: Pick<Batch, 'delivery_model' | 'batch_kind' | 'batch_size' | 'leads_delivered'>) {
+export function batchProgressProps(b: Pick<Batch, 'delivery_model' | 'batch_kind' | 'batch_size' | 'leads_delivered'> & { stop_na_leads?: number | null }) {
   return {
     delivery_model: b.delivery_model,
     batch_kind: b.batch_kind,
     batch_size: b.batch_size,
     leads_delivered: b.leads_delivered,
+    stop_na_leads: b.stop_na_leads ?? null,
   };
 }
 export interface BranchOption { slug: string; name: string; color: string; is_active: boolean; is_partner_branch?: boolean }

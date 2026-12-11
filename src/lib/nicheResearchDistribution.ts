@@ -9,6 +9,7 @@ import { targetCountryAllowsLead } from './targetCountryMatch';
 import { effectiveMaxAssignments, recentDistinctCustomerIds } from './assignmentCap';
 import { laadInterneKlantIds, zonderInterneKlanten } from './interneKlanten';
 import { MIRROR_ASSIGNMENT_SOURCE } from './masterPortalMirror';
+import { stopAantalBereikt } from './onderzoekKillswitch';
 
 type NicheResearchBatch = {
   id: string;
@@ -16,6 +17,7 @@ type NicheResearchBatch = {
   batch_size: number;
   leads_delivered: number | null;
   starts_at: string | null;
+  stop_na_leads?: number | null;
   customers: { id: string; is_active: boolean; portal_active: boolean };
 };
 
@@ -144,7 +146,7 @@ export async function tryAssignLeadToNicheResearchBatch(
   const { data: batches } = await supabase
     .from('customer_batches')
     .select(
-      'id, customer_id, batch_size, leads_delivered, starts_at, customers!inner(id, is_active, portal_active)',
+      'id, customer_id, batch_size, leads_delivered, starts_at, stop_na_leads, customers!inner(id, is_active, portal_active)',
     )
     .eq('batch_kind', 'niche_research')
     .eq('lead_branch_slug', lead.branch)
@@ -182,6 +184,8 @@ export async function tryAssignLeadToNicheResearchBatch(
   for (const batch of list) {
     if (assignedCustomerIds.has(batch.customer_id)) continue;
     if (batch.starts_at && new Date(batch.starts_at) > now) continue;
+    /* Killswitch gehaald maar nog niet verwerkt: geen lead meer. */
+    if (stopAantalBereikt({ batch_kind: 'niche_research', stop_na_leads: batch.stop_na_leads, leads_delivered: batch.leads_delivered })) continue;
 
     const overrideTargets = batchTargetsByBatch.get(batch.id) || [];
     const custTargets: NicheResearchTarget[] =
