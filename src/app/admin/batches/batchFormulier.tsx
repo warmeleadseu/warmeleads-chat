@@ -129,6 +129,8 @@ export interface Batch {
   stop_bij_besteding?: number | string | null;
   besteding_stand?: number | string | null;
   besteding_bijgewerkt_op?: string | null;
+  /** Besteding telt ook campagnes met dit naamdeel mee (migratie 211). */
+  besteding_campagne_naam?: string | null;
   vervolg_batch_id?: string | null;
   killswitch_op?: string | null;
   /** Automatische betaalherinneringen (onbetaalde batch). */
@@ -285,6 +287,8 @@ export function KillswitchField({
   onStopChange,
   stopBedrag,
   onStopBedragChange,
+  campagneNaam,
+  onCampagneNaamChange,
   bestedingStand,
   bestedingBijgewerktOp,
   vervolgId,
@@ -300,6 +304,9 @@ export function KillswitchField({
   onStopChange: (v: string) => void;
   stopBedrag: string;
   onStopBedragChange: (v: string) => void;
+  /** undefined = migratie 211 nog niet toegepast: veld niet tonen. */
+  campagneNaam?: string;
+  onCampagneNaamChange?: (v: string) => void;
   bestedingStand?: number | string | null;
   bestedingBijgewerktOp?: string | null;
   vervolgId: string;
@@ -365,6 +372,23 @@ export function KillswitchField({
               : 'Uitgaven van de gekoppelde campagnes sinds de start, elk kwartier uit Meta.'}
           </p>
         </div>
+        {campagneNaam !== undefined && onCampagneNaamChange && (
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-500">Besteding ook meetellen van campagnes met in de naam</label>
+            <input
+              type="text"
+              maxLength={100}
+              value={campagneNaam}
+              disabled={disabled}
+              onChange={e => onCampagneNaamChange(e.target.value)}
+              placeholder="Bijv. DOMOGO (leeg = alleen gekoppelde campagnes)"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-purple/50 disabled:cursor-not-allowed"
+            />
+            <p className="mt-1 text-[10px] text-slate-500">
+              Alle Meta-campagnes met deze tekst in de naam tellen mee voor het bedrag, ook als ze niet gekoppeld zijn of uit staan. Er wordt niets aan- of uitgezet.
+            </p>
+          </div>
+        )}
         <div className="sm:col-span-2">
           <label className="mb-1 block text-xs font-medium text-slate-500">Daarna starten</label>
           <select

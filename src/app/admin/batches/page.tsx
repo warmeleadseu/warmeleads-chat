@@ -1668,6 +1668,9 @@ function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSa
   const killswitchBeschikbaar = isNicheResearch && batch.stop_na_leads !== undefined;
   const [stopNaLeads, setStopNaLeads] = useState(() => (batch.stop_na_leads ? String(batch.stop_na_leads) : ''));
   const [stopBedrag, setStopBedrag] = useState(() => (batch.stop_bij_besteding ? String(Number(batch.stop_bij_besteding)) : ''));
+  /* undefined = migratie 211 nog niet toegepast. */
+  const campagneNaamBeschikbaar = batch.besteding_campagne_naam !== undefined;
+  const [campagneNaam, setCampagneNaam] = useState(() => batch.besteding_campagne_naam ?? '');
   const [vervolgId, setVervolgId] = useState(() => batch.vervolg_batch_id ?? '');
   const [externeFactuur, setExterneFactuur] = useState<ExterneFactuurStand>(() => beginStand(batch));
   /* Echt via Mollie betaald: dan valt er niets te kiezen. */
@@ -1864,6 +1867,15 @@ function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSa
           }
           payload.stop_bij_besteding = bedrag;
         }
+        if (campagneNaamBeschikbaar) {
+          const naam = campagneNaam.trim() || null;
+          if (naam !== null && naam.length < 3) {
+            alert('Vul bij de campagnenaam minimaal 3 tekens in, of laat het leeg.');
+            setSaving(false);
+            return;
+          }
+          if (naam !== (batch.besteding_campagne_naam ?? null)) payload.besteding_campagne_naam = naam;
+        }
         if (vervolgId !== (batch.vervolg_batch_id ?? '')) payload.vervolg_batch_id = vervolgId || null;
       }
       const res = await adminFetch('/api/admin/batches', {
@@ -2001,6 +2013,8 @@ function EditBatchPanel({ batch, alleBatches, branches, customers, onClose, onSa
               onStopChange={setStopNaLeads}
               stopBedrag={stopBedrag}
               onStopBedragChange={setStopBedrag}
+              campagneNaam={campagneNaamBeschikbaar ? campagneNaam : undefined}
+              onCampagneNaamChange={setCampagneNaam}
               bestedingStand={batch.besteding_stand}
               bestedingBijgewerktOp={batch.besteding_bijgewerkt_op}
               vervolgId={vervolgId}

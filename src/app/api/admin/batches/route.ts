@@ -33,7 +33,7 @@ import { deliveryModelForNewBatch, isCappedDeliveryModel } from '@/lib/batchDeli
 import { insertBatchTargets, type BatchTargetInsertInput } from '@/lib/batchTargetInsert';
 import { logAudit } from '@/lib/audit';
 import { migratie208Ontbreekt } from '@/lib/leadbevestigingServer';
-import { leesStopBijBesteding, leesStopNaLeads, vervolgbatchFout, voerKillswitchUit, werkBestedingBij } from '@/lib/onderzoekKillswitch';
+import { leesBestedingCampagneNaam, leesStopBijBesteding, leesStopNaLeads, vervolgbatchFout, voerKillswitchUit, werkBestedingBij } from '@/lib/onderzoekKillswitch';
 
 function sanitizeMetaCampaignIdsInput(raw: unknown): string[] | undefined {
   if (raw === undefined) return undefined;
@@ -713,7 +713,7 @@ export async function PUT(request: NextRequest) {
     'lead_branch_slug', 'distribution_priority', 'direct_leveren',
     'meta_campagne_exclusief', 'meta_campagne_uitgesloten', 'alleen_eigen_campagne', 'dagdosering',
     'extern_factuurnummer', 'extern_bedrag_excl', 'betaalherinneringen', 'leadbevestiging',
-    'stop_na_leads', 'stop_bij_besteding', 'vervolg_batch_id',
+    'stop_na_leads', 'stop_bij_besteding', 'vervolg_batch_id', 'besteding_campagne_naam',
   ];
   if ('leadbevestiging' in updates) {
     if (admin.role === 'accountmanager') delete updates.leadbevestiging;
@@ -722,13 +722,19 @@ export async function PUT(request: NextRequest) {
     }
   }
   /* Killswitch en vervolgbatch: alleen onderzoeksbatches, niet door accountmanagers. */
-  if ('stop_na_leads' in updates || 'stop_bij_besteding' in updates || 'vervolg_batch_id' in updates) {
+  if ('stop_na_leads' in updates || 'stop_bij_besteding' in updates || 'vervolg_batch_id' in updates || 'besteding_campagne_naam' in updates) {
     const isOnderzoek = (existing as { batch_kind?: string }).batch_kind === 'niche_research';
     if (!isOnderzoek || admin.role === 'accountmanager') {
       delete updates.stop_na_leads;
       delete updates.stop_bij_besteding;
       delete updates.vervolg_batch_id;
+      delete updates.besteding_campagne_naam;
     }
+  }
+  if ('besteding_campagne_naam' in updates) {
+    const naam = leesBestedingCampagneNaam(updates.besteding_campagne_naam);
+    if (!naam.ok) return NextResponse.json({ error: naam.fout }, { status: 400 });
+    updates.besteding_campagne_naam = naam.waarde;
   }
   if ('stop_na_leads' in updates) {
     const stop = leesStopNaLeads(updates.stop_na_leads);
@@ -865,24 +871,28 @@ export async function PUT(request: NextRequest) {
   const bedragVoor = (existing as { stop_bij_besteding?: number | string | null }).stop_bij_besteding ?? null;
   const bedragNa = (data as { stop_bij_besteding?: number | string | null }).stop_bij_besteding ?? null;
   const bedragGewijzigd = Number(bedragVoor ?? 0) !== Number(bedragNa ?? 0);
-  if (stopVoor !== stopNa || vervolgVoor !== vervolgNa || bedragGewijzigd) {
+  const naamVoor = (existing as { besteding_campagne_naam?: string | null }).besteding_campagne_naam ?? null;
+  const naamNa = (data as { besteding_campagne_naam?: string | null }).besteding_campagne_naam ?? null;
+  const naamGewijzigd = naamVoor !== naamNa;
+  if (stopVoor !== stopNa || vervolgVoor !== vervolgNa || bedragGewijzigd || naamGewijzigd) {
     await logAudit({
       adminId: admin.id,
       adminName: (admin as { name?: string | null }).name ?? null,
       action: 'onderzoek_killswitch_instellen',
       entityType: 'customer_batch',
       entityId: id,
-      details: { customer_id: existing.customer_id, stop_van: stopVoor, stop_naar: stopNa, bedrag_van: bedragVoor, bedrag_naar: bedragNa, vervolg_van: vervolgVoor, vervolg_naar: vervolgNa },
+      details: { customer_id: existing.customer_id, stop_van: stopVoor, stop_naar: stopNa, bedrag_van: bedragVoor, bedrag_naar: bedragNa, campagnenaam_van: naamVoor, campagnenaam_naar: naamNa, vervolg_van: vervolgVoor, vervolg_naar: vervolgNa },
     }).catch(() => {});
   }
   /* Stopaantal al gehaald? Dan gaat de killswitch nu af. */
   let killswitchAfgegaan = false;
-  /* Bedraggrens nieuw of gewijzigd: meteen de actuele besteding ophalen. */
-  if (bedragNa !== null && bedragGewijzigd && data.status === 'active') {
-    await werkBestedingBij(supabase, data as { id: string; created_at: string; starts_at?: string | null; meta_campaign_ids?: unknown })
+  /* Bedraggrens of campagnenaam nieuw of gewijzigd: meteen de actuele besteding ophalen. */
+  const bestedingOpnieuw = bedragNa !== null && (bedragGewijzigd || naamGewijzigd);
+  if (bestedingOpnieuw && data.status === 'active') {
+    await werkBestedingBij(supabase, data as { id: string; created_at: string; starts_at?: string | null; meta_campaign_ids?: unknown; besteding_campagne_naam?: string | null })
       .catch(e => console.error('[admin/batches PUT] besteding ophalen:', e));
   }
-  if ((stopNa !== null && stopVoor !== stopNa) || (bedragNa !== null && bedragGewijzigd)) {
+  if ((stopNa !== null && stopVoor !== stopNa) || bestedingOpnieuw) {
     const u = await voerKillswitchUit(supabase, id, 'admin').catch(e => {
       console.error('[admin/batches PUT] killswitch:', e);
       return { afgegaan: false as const };

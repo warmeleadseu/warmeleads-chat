@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestedingGrensBereikt, bestedingVanaf, killswitchMoetAfgaan, leesStopBijBesteding, leesStopNaLeads, stopAantalBereikt, vervolgbatchFout } from '../onderzoekKillswitch';
+import { bestedingGrensBereikt, bestedingVanaf, killswitchMoetAfgaan, leesBestedingCampagneNaam, leesStopBijBesteding, leesStopNaLeads, somBestedingPerCampagne, stopAantalBereikt, vervolgbatchFout } from '../onderzoekKillswitch';
 import { getBatchProgressView } from '../batchDeliveryModel';
 
 const onderzoek = { batch_kind: 'niche_research', status: 'active', stop_na_leads: 50, leads_delivered: 49, killswitch_op: null };
@@ -105,5 +105,24 @@ describe('bedraggrens (of-of met het aantal leads)', () => {
     const v = getBatchProgressView({ batch_kind: 'niche_research', batch_size: 1, leads_delivered: 40, stop_na_leads: 80, stop_bij_besteding: '1600.00', besteding_stand: '416.22' });
     expect(v.primaryLabel).toBe('40 / 80 onderzoeksleads');
     expect(v.secondaryLabel).toBe('Stopt bij 80 leads of €416 / €1.600');
+  });
+
+  it('leest het naamdeel voor de besteding', () => {
+    expect(leesBestedingCampagneNaam(null)).toEqual({ ok: true, waarde: null });
+    expect(leesBestedingCampagneNaam('   ')).toEqual({ ok: true, waarde: null });
+    expect(leesBestedingCampagneNaam('  DOMOGO  ')).toEqual({ ok: true, waarde: 'DOMOGO' });
+    expect(leesBestedingCampagneNaam('ab').ok).toBe(false);
+    expect(leesBestedingCampagneNaam('x'.repeat(101)).ok).toBe(false);
+    expect(leesBestedingCampagneNaam(12).ok).toBe(false);
+  });
+
+  it('telt een campagne die gekoppeld én op naam gevonden is maar één keer', () => {
+    expect(somBestedingPerCampagne([
+      { campaign_id: '1', spend: '215.46' },
+      { campaign_id: '2', spend: '205.96' },
+      { campaign_id: '1', spend: '215.46' },
+      { campaign_id: '3', spend: '65.95' },
+    ])).toBe(487.37);
+    expect(somBestedingPerCampagne([])).toBe(0);
   });
 });

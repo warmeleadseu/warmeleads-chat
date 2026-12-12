@@ -16,8 +16,10 @@ import { normalizeCampaignIds } from './metaBatchCampaignSync';
  * gaat die vooraf klaargezette gewone batch op hetzelfde moment live.
  *
  * Daarnaast kan `stop_bij_besteding` (euro) gelden: de uitgaven van de
- * gekoppelde campagnes sinds de start van de batch. Beide grenzen gelden
- * tegelijk; welke het eerst gehaald wordt, laat de killswitch afgaan.
+ * gekoppelde campagnes sinds de start van de batch, plus (met
+ * `besteding_campagne_naam`) die van alle campagnes met dat naamdeel, ook als
+ * ze nu uit staan. Beide grenzen gelden tegelijk; welke het eerst gehaald
+ * wordt, laat de killswitch afgaan.
  */
 
 const SYSTEEM_NAAM = 'Systeem (killswitch onderzoeksbatch)';
@@ -235,41 +237,76 @@ export function bestedingVanaf(b: { created_at: string; starts_at?: string | nul
   return new Date(start).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
 }
 
-/** Totale besteding (euro) van deze campagnes van `sinds` t/m vandaag, live uit Meta. */
-export async function haalCampagneBestedingOp(campaignIds: string[], sinds: string): Promise<number> {
+/** Naamdeel voor de besteding: 3–100 tekens, leeg = geen. */
+export function leesBestedingCampagneNaam(raw: unknown): { ok: true; waarde: string | null } | { ok: false; fout: string } {
+  if (raw === null || raw === undefined) return { ok: true, waarde: null };
+  if (typeof raw !== 'string') return { ok: false, fout: 'Campagnenaam moet tekst zijn' };
+  const t = raw.trim().replace(/\s+/g, ' ');
+  if (!t) return { ok: true, waarde: null };
+  if (t.length < 3) return { ok: false, fout: 'Vul bij de campagnenaam minimaal 3 tekens in, anders telt bijna elke campagne mee' };
+  if (t.length > 100) return { ok: false, fout: 'Campagnenaam mag hooguit 100 tekens zijn' };
+  return { ok: true, waarde: t };
+}
+
+/** Telt de besteding per campagne op; een campagne die op beide manieren gevonden is, telt één keer. */
+export function somBestedingPerCampagne(rijen: { campaign_id?: string; spend?: string | number }[]): number {
+  const perCampagne = new Map<string, number>();
+  let zonderId = 0;
+  for (const r of rijen) {
+    const bedrag = Number(r.spend) || 0;
+    if (r.campaign_id) perCampagne.set(r.campaign_id, bedrag);
+    else zonderId += bedrag;
+  }
+  let totaal = zonderId;
+  for (const v of perCampagne.values()) totaal += v;
+  return Math.round(totaal * 100) / 100;
+}
+
+/**
+ * Totale besteding (euro) van `sinds` t/m vandaag, live uit Meta: de gekoppelde
+ * campagnes plus, als `naamDeel` gezet is, alle campagnes met die tekst in de
+ * naam (ook als ze nu uit staan).
+ */
+export async function haalCampagneBestedingOp(campaignIds: string[], sinds: string, naamDeel?: string | null): Promise<number> {
   const ids = normalizeCampaignIds(campaignIds);
-  if (ids.length === 0) return 0;
+  const naam = naamDeel?.trim() || null;
+  if (ids.length === 0 && !naam) return 0;
   const cred = await getMetaCredentials();
   if (!cred?.accessToken || !cred.adAccountId) throw new Error('Meta API niet geconfigureerd (token / ad account)');
   const account = cred.adAccountId.trim().startsWith('act_') ? cred.adAccountId.trim() : `act_${cred.adAccountId.trim()}`;
   const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
-  let url: string | null =
-    `${META_GRAPH_URL}/${account}/insights?` +
-    new URLSearchParams({
-      fields: 'campaign_id,spend',
-      level: 'campaign',
-      time_range: JSON.stringify({ since: sinds, until: vandaag < sinds ? sinds : vandaag }),
-      filtering: JSON.stringify([{ field: 'campaign.id', operator: 'IN', value: ids }]),
-      limit: '100',
-      access_token: cred.accessToken,
-    }).toString();
-  let totaal = 0;
-  while (url) {
-    const res: Response = await fetch(url);
-    const json = (await res.json().catch(() => ({}))) as { data?: { spend?: string }[]; paging?: { next?: string }; error?: { message?: string } };
-    if (!res.ok || json.error) throw new Error(`Meta insights: ${json.error?.message || `HTTP ${res.status}`}`);
-    for (const r of json.data ?? []) totaal += Number(r.spend) || 0;
-    url = json.paging?.next ?? null;
+  const filters: unknown[] = [];
+  if (ids.length > 0) filters.push([{ field: 'campaign.id', operator: 'IN', value: ids }]);
+  if (naam) filters.push([{ field: 'campaign.name', operator: 'CONTAIN', value: naam }]);
+  const rijen: { campaign_id?: string; spend?: string }[] = [];
+  for (const filtering of filters) {
+    let url: string | null =
+      `${META_GRAPH_URL}/${account}/insights?` +
+      new URLSearchParams({
+        fields: 'campaign_id,spend',
+        level: 'campaign',
+        time_range: JSON.stringify({ since: sinds, until: vandaag < sinds ? sinds : vandaag }),
+        filtering: JSON.stringify(filtering),
+        limit: '100',
+        access_token: cred.accessToken,
+      }).toString();
+    while (url) {
+      const res: Response = await fetch(url);
+      const json = (await res.json().catch(() => ({}))) as { data?: { campaign_id?: string; spend?: string }[]; paging?: { next?: string }; error?: { message?: string } };
+      if (!res.ok || json.error) throw new Error(`Meta insights: ${json.error?.message || `HTTP ${res.status}`}`);
+      rijen.push(...(json.data ?? []));
+      url = json.paging?.next ?? null;
+    }
   }
-  return Math.round(totaal * 100) / 100;
+  return somBestedingPerCampagne(rijen);
 }
 
 /** Haalt de besteding van een onderzoeksbatch op en slaat hem op. Geeft de nieuwe stand terug. */
 export async function werkBestedingBij(
   supabase: SupabaseClient,
-  b: { id: string; created_at: string; starts_at?: string | null; meta_campaign_ids?: unknown },
+  b: { id: string; created_at: string; starts_at?: string | null; meta_campaign_ids?: unknown; besteding_campagne_naam?: string | null },
 ): Promise<number> {
-  const stand = await haalCampagneBestedingOp(normalizeCampaignIds(b.meta_campaign_ids), bestedingVanaf(b));
+  const stand = await haalCampagneBestedingOp(normalizeCampaignIds(b.meta_campaign_ids), bestedingVanaf(b), b.besteding_campagne_naam);
   await supabase
     .from('customer_batches')
     .update({ besteding_stand: stand, besteding_bijgewerkt_op: new Date().toISOString() })
@@ -286,7 +323,7 @@ export async function controleerKillswitches(supabase: SupabaseClient): Promise<
   const fouten: string[] = [];
   const { data, error } = await supabase
     .from('customer_batches')
-    .select('id, batch_kind, status, stop_na_leads, leads_delivered, stop_bij_besteding, besteding_stand, killswitch_op, created_at, starts_at, meta_campaign_ids')
+    .select('id, batch_kind, status, stop_na_leads, leads_delivered, stop_bij_besteding, besteding_stand, killswitch_op, created_at, starts_at, meta_campaign_ids, besteding_campagne_naam')
     .eq('batch_kind', 'niche_research')
     .eq('status', 'active')
     .or('stop_na_leads.not.is.null,stop_bij_besteding.not.is.null')
