@@ -8,6 +8,7 @@ import { maakRompslompConcept } from '@/lib/rompslompConcept';
 import { logAudit } from '@/lib/audit';
 import { alarmeerSuperadmins, escHtml } from '@/lib/superadminAlarm';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { WEEKWINST_MAIL_TYPE, WEEKWINST_ONTVANGER, bouwWeekWinstMail, laadWeekWinst } from '@/lib/weekWinstIntern';
 
 const CONCEPT_ACTIE = 'rompslomp_conceptfactuur';
 
@@ -61,9 +62,29 @@ async function maakConcept(supabase: SupabaseClient, o: KlaarOverzicht, v: Venst
  * weekoverzicht_klanten) het aantal leads van die week per provincie, naar de
  * afgesproken ontvangers. Zie src/lib/weekoverzichtKlant.ts. Met ?proef=1 komt
  * de inhoud terug zonder dat er iets wordt verstuurd. Daarna, als de afspraak
- * dat vraagt, een conceptfactuur in Rompslomp (zie maakConcept).
+ * dat vraagt, een conceptfactuur in Rompslomp (zie maakConcept). Tot slot het
+ * interne winstoverzicht, alleen naar info@warmeleads.eu (stuurWeekWinst).
  */
-export const maxDuration = 60;
+export const maxDuration = 300;
+
+/** Intern winstoverzicht, alleen naar ons eigen adres (src/lib/weekWinstIntern.ts). */
+async function stuurWeekWinst(supabase: SupabaseClient, v: Venster): Promise<string> {
+  const { data: al } = await supabase
+    .from('email_log')
+    .select('id')
+    .eq('type', WEEKWINST_MAIL_TYPE)
+    .neq('status', 'failed')
+    .contains('metadata', { van: v.van })
+    .limit(1);
+  if ((al?.length ?? 0) > 0) return 'al verstuurd';
+  const w = await laadWeekWinst(supabase, v);
+  const { onderwerp, html } = bouwWeekWinstMail(v, w);
+  const ok = await sendEmail(WEEKWINST_ONTVANGER, onderwerp, layout(onderwerp, html), {
+    type: WEEKWINST_MAIL_TYPE,
+    metadata: { van: v.van, tot: v.tot, netto: w.week?.netto ?? null, batches: w.batches.length },
+  });
+  return ok ? 'verstuurd' : 'mislukt';
+}
 
 export async function GET(request: NextRequest) {
   const cronError = verifyCronAuth(request);
@@ -105,5 +126,11 @@ export async function GET(request: NextRequest) {
     concepten[o.klant.name] = await maakConcept(supabase, o, venster).catch(e => `mislukt: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  return NextResponse.json({ ok: true, venster, klanten: overzichten.length, verstuurd, concepten });
+  /* Los van de klantmails: een fout hier mag die niet tegenhouden. */
+  const weekwinst = await stuurWeekWinst(supabase, venster).catch(e => {
+    console.error('[cron/weekoverzicht-klant] weekwinst', e);
+    return `mislukt: ${e instanceof Error ? e.message : String(e)}`;
+  });
+
+  return NextResponse.json({ ok: true, venster, klanten: overzichten.length, verstuurd, concepten, weekwinst });
 }
