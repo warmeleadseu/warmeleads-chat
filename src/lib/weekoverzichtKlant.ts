@@ -32,6 +32,12 @@ export type WeekoverzichtAfspraak = {
   ontvangers: string[];
   batch_ids: string[];
   rompslomp?: RompslompFactuurAfspraak;
+  /**
+   * Einde (ISO) van het eerste overzicht. Weken die eerder eindigen slaan we
+   * over; het eerste overzicht telt alles vanaf de eerste lead van de batch.
+   * Zo valt een start vlak voor zondag 23:00 in het overzicht van een week later.
+   */
+  eerste_tot?: string;
 };
 
 export type Venster = { van: string; tot: string };
@@ -56,7 +62,11 @@ export function leesWeekoverzichtAfspraken(raw: string | null | undefined): Week
     const batch_ids = Array.isArray(a.batch_ids) ? a.batch_ids.map(String).filter(b => UUID.test(b)) : [];
     if (!customer_id || ontvangers.length === 0 || batch_ids.length === 0) continue;
     const rompslomp = leesRompslompFactuurAfspraak(a.rompslomp);
-    uit.push(rompslomp ? { customer_id, ontvangers, batch_ids, rompslomp } : { customer_id, ontvangers, batch_ids });
+    const afspraak: WeekoverzichtAfspraak = { customer_id, ontvangers, batch_ids };
+    if (rompslomp) afspraak.rompslomp = rompslomp;
+    const eersteTot = typeof a.eerste_tot === 'string' ? Date.parse(a.eerste_tot) : NaN;
+    if (Number.isFinite(eersteTot)) afspraak.eerste_tot = new Date(eersteTot).toISOString();
+    uit.push(afspraak);
   }
   return uit;
 }
@@ -79,7 +89,7 @@ function leesRompslompFactuurAfspraak(raw: unknown): RompslompFactuurAfspraak | 
 /** "14-12 t/m 20-12" (maandag t/m zondag), zoals op eerdere facturen. */
 export function vensterKort(v: Venster): string {
   const fmt = (ms: number) => new Date(ms).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', day: '2-digit', month: '2-digit' });
-  return `${fmt(Date.parse(v.van) + 3 * 3600000)} t/m ${fmt(Date.parse(v.tot) - 3600000)}`;
+  return `${fmt(Date.parse(v.van) + 3600000)} t/m ${fmt(Date.parse(v.tot) - 3600000)}`;
 }
 
 /**
@@ -141,10 +151,10 @@ export function weekVenster(nu: Date = new Date()): Venster {
   return { van: new Date(van).toISOString(), tot: new Date(tot).toISOString() };
 }
 
-/** "14 t/m 20 december" (maandag t/m zondag van het venster). */
+/** "14 t/m 20 december": van de eerste dag t/m de zondag van het venster. */
 export function vensterLabel(v: Venster): string {
   const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', ...o });
-  const maandag = Date.parse(v.van) + 3 * 3600000; // zondag 23:00 + 3 uur valt op maandag
+  const maandag = Date.parse(v.van) + 3600000; // zondag 23:00 + 1 uur = maandag 00:00
   const zondag = Date.parse(v.tot) - 3600000;
   const zelfdeMaand = fmt(maandag, { month: 'long' }) === fmt(zondag, { month: 'long' });
   return zelfdeMaand
@@ -206,8 +216,23 @@ export function bouwWeekoverzichtMail(
   return { onderwerp, html };
 }
 
+/**
+ * Het venster van één afspraak: null = deze week overslaan (vóór het eerste
+ * overzicht). Het eerste overzicht begint bij de eerste lead als die eerder lag.
+ */
+export function afspraakVenster(a: Pick<WeekoverzichtAfspraak, 'eerste_tot'>, v: Venster, eersteLead: string | null): Venster | null {
+  if (!eersteLead || Date.parse(eersteLead) >= Date.parse(v.tot)) return null;
+  if (!a.eerste_tot) return v;
+  const eind = Date.parse(a.eerste_tot);
+  if (Date.parse(v.tot) < eind) return null;
+  if (Date.parse(v.tot) === eind && Date.parse(eersteLead) < Date.parse(v.van)) return { van: new Date(Date.parse(eersteLead)).toISOString(), tot: v.tot };
+  return v;
+}
+
 export type KlaarOverzicht = {
   afspraak: WeekoverzichtAfspraak;
+  /** Het venster van deze klant (het eerste overzicht kan eerder beginnen). */
+  venster: Venster;
   klant: { name: string; contact_person: string | null };
   totaal: number;
   perProvincie: ProvincieTelling[];
@@ -225,11 +250,12 @@ export async function stelWeekoverzichtenSamen(supabase: SupabaseClient, v: Vens
     /* Gestart = de eerste lead kwam vóór het einde van deze week binnen. */
     const { data: eerste } = await supabase
       .from('lead_assignments')
-      .select('id')
+      .select('assigned_at')
       .in('batch_id', a.batch_ids)
-      .lt('assigned_at', v.tot)
+      .order('assigned_at', { ascending: true })
       .limit(1);
-    if (!eerste || eerste.length === 0) continue;
+    const eigen = afspraakVenster(a, v, (eerste?.[0]?.assigned_at as string | undefined) ?? null);
+    if (!eigen) continue;
 
     const rijen: { lead_id: string; provincie: string | null }[] = [];
     for (let p = 0; p < 50; p++) {
@@ -237,8 +263,8 @@ export async function stelWeekoverzichtenSamen(supabase: SupabaseClient, v: Vens
         .from('lead_assignments')
         .select('lead_id, leads(provincie)')
         .in('batch_id', a.batch_ids)
-        .gte('assigned_at', v.van)
-        .lt('assigned_at', v.tot)
+        .gte('assigned_at', eigen.van)
+        .lt('assigned_at', eigen.tot)
         .order('id')
         .range(p * 1000, p * 1000 + 999);
       if (e) throw new Error(`weekoverzicht leads: ${e.message}`);
@@ -252,7 +278,7 @@ export async function stelWeekoverzichtenSamen(supabase: SupabaseClient, v: Vens
     const { data: k } = await supabase.from('customers').select('name, contact_person').eq('id', a.customer_id).maybeSingle();
     const klant = { name: (k?.name as string | undefined) ?? 'klant', contact_person: (k?.contact_person as string | null | undefined) ?? null };
     const telling = telPerProvincie(rijen);
-    uit.push({ afspraak: a, klant, ...telling, ...bouwWeekoverzichtMail(klant, v, telling) });
+    uit.push({ afspraak: a, venster: eigen, klant, ...telling, ...bouwWeekoverzichtMail(klant, eigen, telling) });
   }
   return uit;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bouwConceptFactuur, bouwWeekoverzichtMail, leesWeekoverzichtAfspraken, telPerProvincie, vensterKort, vensterLabel, weekVenster } from '../weekoverzichtKlant';
+import { afspraakVenster, bouwConceptFactuur, bouwWeekoverzichtMail, leesWeekoverzichtAfspraken, telPerProvincie, vensterKort, vensterLabel, weekVenster } from '../weekoverzichtKlant';
 import { maakRompslompConcept } from '../rompslompConcept';
 
 const KLANT = '47517cc8-6635-4581-9c94-ff9e9edc77c9';
@@ -104,5 +104,22 @@ describe('weekoverzicht klant', () => {
     expect(verstuurd).not.toContain('sends_copy');
     const fout = (async () => new Response(JSON.stringify({ error: { message: 'Factuur is invalid' } }), { status: 422 })) as unknown as typeof fetch;
     expect(await maakRompslompConcept('t', 1, { sales_invoice: {} }, fout)).toEqual({ ok: false, status: 422, reden: 'Factuur is invalid' });
+  });
+
+  it('eerste overzicht: eerdere weken overslaan, vanaf de eerste lead tellen', () => {
+    const a = { eerste_tot: '2026-12-20T22:00:00.000Z' };
+    const dezeWeek = { van: '2026-12-06T22:00:00.000Z', tot: '2026-12-13T22:00:00.000Z' };
+    const volgende = { van: '2026-12-13T22:00:00.000Z', tot: '2026-12-20T22:00:00.000Z' };
+    const daarna = { van: '2026-12-20T22:00:00.000Z', tot: '2026-12-27T22:00:00.000Z' };
+    const eerste = '2026-12-13T19:50:21.402Z';
+    expect(afspraakVenster(a, dezeWeek, eerste)).toBeNull();
+    expect(afspraakVenster(a, volgende, eerste)).toEqual({ van: eerste, tot: volgende.tot });
+    expect(afspraakVenster(a, daarna, eerste)).toEqual(daarna);
+    expect(vensterLabel({ van: eerste, tot: volgende.tot })).toBe('13 t/m 20 december');
+    expect(vensterKort({ van: eerste, tot: volgende.tot })).toBe('13-12 t/m 20-12');
+    // zonder eerste_tot: gewoon de week, mits gestart
+    expect(afspraakVenster({}, dezeWeek, eerste)).toEqual(dezeWeek);
+    expect(afspraakVenster({}, dezeWeek, null)).toBeNull();
+    expect(afspraakVenster({}, dezeWeek, '2026-12-14T08:00:00.000Z')).toBeNull();
   });
 });

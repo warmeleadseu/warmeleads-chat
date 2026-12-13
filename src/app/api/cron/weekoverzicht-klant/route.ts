@@ -32,7 +32,7 @@ async function maakConcept(supabase: SupabaseClient, o: KlaarOverzicht, v: Venst
 
   const { token } = await haalRompslompToken(supabase);
   const uitkomst = token
-    ? await maakRompslompConcept(token, r.company_id, bouwConceptFactuur(o.klant.name, r, o.afspraak.customer_id, v, o.totaal))
+    ? await maakRompslompConcept(token, r.company_id, bouwConceptFactuur(o.klant.name, r, o.afspraak.customer_id, o.venster, o.totaal))
     : { ok: false as const, reden: 'Er is geen Rompslomp-token ingesteld' };
 
   if (uitkomst.ok) {
@@ -49,7 +49,7 @@ async function maakConcept(supabase: SupabaseClient, o: KlaarOverzicht, v: Venst
     supabase,
     'rompslomp_concept_fout',
     `Conceptfactuur ${o.klant.name} niet aangemaakt`,
-    `<p style="font-size:14px;color:#334155;line-height:1.6">De weekfactuur voor ${escHtml(o.klant.name)} (${o.totaal} leads, ${vensterKort(v)}) kon niet als concept in Rompslomp worden gezet. Maak hem met de hand aan.</p>
+    `<p style="font-size:14px;color:#334155;line-height:1.6">De weekfactuur voor ${escHtml(o.klant.name)} (${o.totaal} leads, ${vensterKort(o.venster)}) kon niet als concept in Rompslomp worden gezet. Maak hem met de hand aan.</p>
      <p style="font-size:13px;color:#475569">Melding: ${escHtml(uitkomst.reden)}</p>`,
     { customer_id: o.afspraak.customer_id, van: v.van, fout: uitkomst.reden },
   ).catch(e => console.error('[cron/weekoverzicht-klant] alarm mislukt', e));
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
       venster,
       overzichten: overzichten.map(o => ({
         klant: o.klant.name, ontvangers: o.afspraak.ontvangers, totaal: o.totaal, perProvincie: o.perProvincie, onderwerp: o.onderwerp,
-        conceptfactuur: o.afspraak.rompslomp && o.totaal > 0 ? bouwConceptFactuur(o.klant.name, o.afspraak.rompslomp, o.afspraak.customer_id, venster, o.totaal) : null,
+        conceptfactuur: o.afspraak.rompslomp && o.totaal > 0 ? bouwConceptFactuur(o.klant.name, o.afspraak.rompslomp, o.afspraak.customer_id, o.venster, o.totaal) : null,
       })),
     });
   }
