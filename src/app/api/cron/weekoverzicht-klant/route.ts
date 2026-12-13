@@ -2,13 +2,66 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronAuth } from '@/lib/cronAuth';
 import { createServerClient } from '@/lib/supabase';
 import { layout, sendEmail } from '@/lib/email';
-import { WEEKOVERZICHT_MAIL_TYPE, stelWeekoverzichtenSamen, weekVenster } from '@/lib/weekoverzichtKlant';
+import { WEEKOVERZICHT_MAIL_TYPE, bouwConceptFactuur, stelWeekoverzichtenSamen, vensterKort, weekVenster, type KlaarOverzicht, type Venster } from '@/lib/weekoverzichtKlant';
+import { haalRompslompToken } from '@/lib/rompslompToken';
+import { maakRompslompConcept } from '@/lib/rompslompConcept';
+import { logAudit } from '@/lib/audit';
+import { alarmeerSuperadmins, escHtml } from '@/lib/superadminAlarm';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+const CONCEPT_ACTIE = 'rompslomp_conceptfactuur';
+
+/**
+ * Na het overzicht: een conceptfactuur in Rompslomp (aantal leads × prijs),
+ * als de afspraak dat vraagt. Hooguit één per klant per week: het auditlog
+ * houdt bij welke week al een concept kreeg. Mislukt het, dan krijgen de
+ * superadmins een melding; factureren kan dan altijd nog met de hand.
+ */
+async function maakConcept(supabase: SupabaseClient, o: KlaarOverzicht, v: Venster): Promise<string> {
+  const r = o.afspraak.rompslomp;
+  if (!r) return 'geen afspraak';
+  if (o.totaal === 0) return 'geen leads';
+  const { data: al } = await supabase
+    .from('audit_log')
+    .select('id')
+    .eq('action', CONCEPT_ACTIE)
+    .eq('entity_id', o.afspraak.customer_id)
+    .contains('details', { van: v.van })
+    .limit(1);
+  if ((al?.length ?? 0) > 0) return 'al gemaakt';
+
+  const { token } = await haalRompslompToken(supabase);
+  const uitkomst = token
+    ? await maakRompslompConcept(token, r.company_id, bouwConceptFactuur(o.klant.name, r, o.afspraak.customer_id, v, o.totaal))
+    : { ok: false as const, reden: 'Er is geen Rompslomp-token ingesteld' };
+
+  if (uitkomst.ok) {
+    await logAudit({
+      adminName: 'Systeem (weekoverzicht)',
+      action: CONCEPT_ACTIE,
+      entityType: 'customer',
+      entityId: o.afspraak.customer_id,
+      details: { van: v.van, tot: v.tot, aantal: o.totaal, prijs_per_lead: r.prijs_per_lead, rompslomp_id: uitkomst.id },
+    });
+    return `concept ${uitkomst.id}`;
+  }
+  await alarmeerSuperadmins(
+    supabase,
+    'rompslomp_concept_fout',
+    `Conceptfactuur ${o.klant.name} niet aangemaakt`,
+    `<p style="font-size:14px;color:#334155;line-height:1.6">De weekfactuur voor ${escHtml(o.klant.name)} (${o.totaal} leads, ${vensterKort(v)}) kon niet als concept in Rompslomp worden gezet. Maak hem met de hand aan.</p>
+     <p style="font-size:13px;color:#475569">Melding: ${escHtml(uitkomst.reden)}</p>`,
+    { customer_id: o.afspraak.customer_id, van: v.van, fout: uitkomst.reden },
+  ).catch(e => console.error('[cron/weekoverzicht-klant] alarm mislukt', e));
+  return `mislukt: ${uitkomst.reden}`;
+}
 
 /**
  * Zondagavond 23:05: per klant met een afspraak (app_settings
  * weekoverzicht_klanten) het aantal leads van die week per provincie, naar de
  * afgesproken ontvangers. Zie src/lib/weekoverzichtKlant.ts. Met ?proef=1 komt
- * de inhoud terug zonder dat er iets wordt verstuurd.
+ * de inhoud terug zonder dat er iets wordt verstuurd. Daarna, als de afspraak
+ * dat vraagt, een conceptfactuur in Rompslomp (zie maakConcept).
  */
 export const maxDuration = 60;
 
@@ -23,11 +76,15 @@ export async function GET(request: NextRequest) {
   if (request.nextUrl.searchParams.get('proef') === '1') {
     return NextResponse.json({
       venster,
-      overzichten: overzichten.map(o => ({ klant: o.klant.name, ontvangers: o.afspraak.ontvangers, totaal: o.totaal, perProvincie: o.perProvincie, onderwerp: o.onderwerp })),
+      overzichten: overzichten.map(o => ({
+        klant: o.klant.name, ontvangers: o.afspraak.ontvangers, totaal: o.totaal, perProvincie: o.perProvincie, onderwerp: o.onderwerp,
+        conceptfactuur: o.afspraak.rompslomp && o.totaal > 0 ? bouwConceptFactuur(o.klant.name, o.afspraak.rompslomp, o.afspraak.customer_id, venster, o.totaal) : null,
+      })),
     });
   }
 
   let verstuurd = 0;
+  const concepten: Record<string, string> = {};
   for (const o of overzichten) {
     /* Niet twee keer dezelfde week naar dezelfde ontvanger, ook als de cron opnieuw draait. */
     const { data: al } = await supabase
@@ -45,7 +102,8 @@ export async function GET(request: NextRequest) {
       });
       if (ok) verstuurd++;
     }
+    concepten[o.klant.name] = await maakConcept(supabase, o, venster).catch(e => `mislukt: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  return NextResponse.json({ ok: true, venster, klanten: overzichten.length, verstuurd });
+  return NextResponse.json({ ok: true, venster, klanten: overzichten.length, verstuurd, concepten });
 }

@@ -16,10 +16,22 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export const WEEKOVERZICHT_SLEUTEL = 'weekoverzicht_klanten';
 export const WEEKOVERZICHT_MAIL_TYPE = 'weekoverzicht_klant';
 
+/** Optioneel: elke week een conceptfactuur in Rompslomp (aantal leads × prijs). */
+export type RompslompFactuurAfspraak = {
+  company_id: number;
+  contact_id: number;
+  prijs_per_lead: number;
+  /** Bijv. "Thuisbatterijleads"; komt in de omschrijving en de factuurregel. */
+  product: string;
+  vat_type_id?: number;
+  template_id?: number;
+};
+
 export type WeekoverzichtAfspraak = {
   customer_id: string;
   ontvangers: string[];
   batch_ids: string[];
+  rompslomp?: RompslompFactuurAfspraak;
 };
 
 export type Venster = { van: string; tot: string };
@@ -42,9 +54,62 @@ export function leesWeekoverzichtAfspraken(raw: string | null | undefined): Week
       ? [...new Set(a.ontvangers.map(o => String(o ?? '').trim().toLowerCase()).filter(o => EMAIL.test(o)))]
       : [];
     const batch_ids = Array.isArray(a.batch_ids) ? a.batch_ids.map(String).filter(b => UUID.test(b)) : [];
-    if (customer_id && ontvangers.length > 0 && batch_ids.length > 0) uit.push({ customer_id, ontvangers, batch_ids });
+    if (!customer_id || ontvangers.length === 0 || batch_ids.length === 0) continue;
+    const rompslomp = leesRompslompFactuurAfspraak(a.rompslomp);
+    uit.push(rompslomp ? { customer_id, ontvangers, batch_ids, rompslomp } : { customer_id, ontvangers, batch_ids });
   }
   return uit;
+}
+
+function leesRompslompFactuurAfspraak(raw: unknown): RompslompFactuurAfspraak | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const geheel = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
+  const company_id = geheel(r.company_id);
+  const contact_id = geheel(r.contact_id);
+  const prijs = typeof r.prijs_per_lead === 'number' && r.prijs_per_lead > 0 && r.prijs_per_lead < 10000 ? Math.round(r.prijs_per_lead * 100) / 100 : null;
+  const product = typeof r.product === 'string' && r.product.trim() ? r.product.trim().slice(0, 80) : null;
+  if (!company_id || !contact_id || !prijs || !product) return null;
+  const uit: RompslompFactuurAfspraak = { company_id, contact_id, prijs_per_lead: prijs, product };
+  const vat = geheel(r.vat_type_id); if (vat) uit.vat_type_id = vat;
+  const tpl = geheel(r.template_id); if (tpl) uit.template_id = tpl;
+  return uit;
+}
+
+/** "14-12 t/m 20-12" (maandag t/m zondag), zoals op eerdere facturen. */
+export function vensterKort(v: Venster): string {
+  const fmt = (ms: number) => new Date(ms).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', day: '2-digit', month: '2-digit' });
+  return `${fmt(Date.parse(v.van) + 3 * 3600000)} t/m ${fmt(Date.parse(v.tot) - 3600000)}`;
+}
+
+/**
+ * De conceptfactuur voor Rompslomp. Zonder _publish: Rompslomp maakt er een
+ * concept van, Don controleert en verstuurt hem zelf. api_reference is per
+ * administratie uniek, zodat dezelfde week nooit twee keer een concept krijgt.
+ */
+export function bouwConceptFactuur(
+  klantNaam: string,
+  r: RompslompFactuurAfspraak,
+  customerId: string,
+  v: Venster,
+  aantal: number,
+): Record<string, unknown> {
+  const week = vensterKort(v);
+  const regel: Record<string, unknown> = {
+    description: `${r.product} ${week}`.slice(0, 255),
+    price_per_unit: r.prijs_per_lead.toFixed(2),
+    quantity: aantal.toFixed(1),
+  };
+  if (r.vat_type_id) regel.vat_type_id = r.vat_type_id;
+  const factuur: Record<string, unknown> = {
+    contact_id: r.contact_id,
+    description: `Factuur Warme Leads - ${klantNaam} - ${r.product} ${aantal} stuks (${week})`.slice(0, 255),
+    payment_method: 'pay_transfer',
+    api_reference: `wl-week-${customerId.slice(0, 8)}-${v.van.slice(0, 10)}`,
+    invoice_lines: [regel],
+  };
+  if (r.template_id) factuur.template_id = r.template_id;
+  return { sales_invoice: factuur };
 }
 
 /** Hoeveel minuten Amsterdam voorloopt op UTC op dat moment. */

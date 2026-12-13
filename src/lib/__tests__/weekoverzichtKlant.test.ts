@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bouwWeekoverzichtMail, leesWeekoverzichtAfspraken, telPerProvincie, vensterLabel, weekVenster } from '../weekoverzichtKlant';
+import { bouwConceptFactuur, bouwWeekoverzichtMail, leesWeekoverzichtAfspraken, telPerProvincie, vensterKort, vensterLabel, weekVenster } from '../weekoverzichtKlant';
+import { maakRompslompConcept } from '../rompslompConcept';
 
 const KLANT = '47517cc8-6635-4581-9c94-ff9e9edc77c9';
 const BATCH = 'bdfa52cc-36aa-4ef6-9684-8aa007c8db92';
@@ -66,5 +67,42 @@ describe('weekoverzicht klant', () => {
     expect(html).toContain('Utrecht');
     expect(html).toContain('Eigenaar');
     expect(html).not.toMatch(/€|euro|omzet|prijs/i);
+  });
+
+  it('leest de Rompslomp-afspraak alleen als hij volledig is', () => {
+    const basis = { customer_id: KLANT, ontvangers: ['a@b.nl'], batch_ids: [BATCH] };
+    const goed = leesWeekoverzichtAfspraken(JSON.stringify([{ ...basis, rompslomp: { company_id: 99334194, contact_id: 1574506444, prijs_per_lead: 25, product: 'Thuisbatterijleads', vat_type_id: 701184043 } }]));
+    expect(goed[0].rompslomp).toEqual({ company_id: 99334194, contact_id: 1574506444, prijs_per_lead: 25, product: 'Thuisbatterijleads', vat_type_id: 701184043 });
+    const zonderPrijs = leesWeekoverzichtAfspraken(JSON.stringify([{ ...basis, rompslomp: { company_id: 1, contact_id: 2, product: 'x' } }]));
+    expect(zonderPrijs[0].rompslomp).toBeUndefined();
+  });
+
+  it('bouwt de conceptfactuur: aantal x prijs, week in de omschrijving, nooit publiceren', () => {
+    const v = { van: '2026-12-13T22:00:00.000Z', tot: '2026-12-20T22:00:00.000Z' };
+    expect(vensterKort(v)).toBe('14-12 t/m 20-12');
+    const b = bouwConceptFactuur('Domogo', { company_id: 99334194, contact_id: 1574506444, prijs_per_lead: 25, product: 'Thuisbatterijleads', vat_type_id: 701184043, template_id: 933809139 }, KLANT, v, 412);
+    expect(b).toEqual({ sales_invoice: {
+      contact_id: 1574506444,
+      description: 'Factuur Warme Leads - Domogo - Thuisbatterijleads 412 stuks (14-12 t/m 20-12)',
+      payment_method: 'pay_transfer',
+      api_reference: 'wl-week-47517cc8-2026-12-13',
+      template_id: 933809139,
+      invoice_lines: [{ description: 'Thuisbatterijleads 14-12 t/m 20-12', price_per_unit: '25.00', quantity: '412.0', vat_type_id: 701184043 }],
+    } });
+    expect(JSON.stringify(b)).not.toContain('_publish');
+  });
+
+  it('stuurt nooit _publish mee naar Rompslomp en leest de uitkomst', async () => {
+    let verstuurd = '';
+    const nep = (async (_url: string, init?: RequestInit) => {
+      verstuurd = String(init?.body);
+      return new Response(JSON.stringify({ sales_invoice: { id: 42, status: 'concept' } }), { status: 201 });
+    }) as unknown as typeof fetch;
+    const u = await maakRompslompConcept('t', 1, { sales_invoice: { contact_id: 2, _publish: true, sends_copy_by_email_on_publish: true } }, nep);
+    expect(u).toEqual({ ok: true, id: 42 });
+    expect(verstuurd).not.toContain('_publish');
+    expect(verstuurd).not.toContain('sends_copy');
+    const fout = (async () => new Response(JSON.stringify({ error: { message: 'Factuur is invalid' } }), { status: 422 })) as unknown as typeof fetch;
+    expect(await maakRompslompConcept('t', 1, { sales_invoice: {} }, fout)).toEqual({ ok: false, status: 422, reden: 'Factuur is invalid' });
   });
 });
