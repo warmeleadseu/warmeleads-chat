@@ -1,0 +1,193 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/**
+ * Wekelijks leadoverzicht voor een klant (op verzoek van Don, 13 dec 2026,
+ * eerst voor Domogo). Elke zondagavond: hoeveel leads de klant die week van
+ * ons kreeg, per provincie. Bewust zonder bedragen of omzet.
+ *
+ * Welke klanten, naar wie en welke batches staat in app_settings onder
+ * WEEKOVERZICHT_SLEUTEL (JSON-lijst, zie leesWeekoverzichtAfspraken). Een
+ * afspraak doet pas mee zodra een van zijn batches de eerste lead kreeg.
+ *
+ * Een week loopt van zondag 23:00 tot zondag 23:00 (Nederlandse tijd), zodat
+ * de weken precies op elkaar aansluiten en elke lead in één overzicht valt.
+ */
+
+export const WEEKOVERZICHT_SLEUTEL = 'weekoverzicht_klanten';
+export const WEEKOVERZICHT_MAIL_TYPE = 'weekoverzicht_klant';
+
+export type WeekoverzichtAfspraak = {
+  customer_id: string;
+  ontvangers: string[];
+  batch_ids: string[];
+};
+
+export type Venster = { van: string; tot: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Leest de afspraken; ongeldige regels en adressen vallen weg. */
+export function leesWeekoverzichtAfspraken(raw: string | null | undefined): WeekoverzichtAfspraak[] {
+  if (!raw) return [];
+  let lijst: unknown;
+  try { lijst = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(lijst)) return [];
+  const uit: WeekoverzichtAfspraak[] = [];
+  for (const x of lijst) {
+    if (!x || typeof x !== 'object') continue;
+    const a = x as Record<string, unknown>;
+    const customer_id = typeof a.customer_id === 'string' && UUID.test(a.customer_id) ? a.customer_id : null;
+    const ontvangers = Array.isArray(a.ontvangers)
+      ? [...new Set(a.ontvangers.map(o => String(o ?? '').trim().toLowerCase()).filter(o => EMAIL.test(o)))]
+      : [];
+    const batch_ids = Array.isArray(a.batch_ids) ? a.batch_ids.map(String).filter(b => UUID.test(b)) : [];
+    if (customer_id && ontvangers.length > 0 && batch_ids.length > 0) uit.push({ customer_id, ontvangers, batch_ids });
+  }
+  return uit;
+}
+
+/** Hoeveel minuten Amsterdam voorloopt op UTC op dat moment. */
+function amsterdamOffsetMin(ms: number): number {
+  const p = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Amsterdam', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(ms));
+  const g = (t: string) => Number(p.find(x => x.type === t)?.value);
+  return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - ms) / 60000);
+}
+
+/** Een Nederlandse kloktijd als UTC-tijdstip. */
+function amsterdamNaarUtc(j: number, m: number, d: number, uur: number): number {
+  const gok = Date.UTC(j, m - 1, d, uur);
+  const eerst = gok - amsterdamOffsetMin(gok) * 60000;
+  return gok - amsterdamOffsetMin(eerst) * 60000;
+}
+
+/** De laatste volledige week tot en met nu: van de zondag 23:00 daarvoor tot de meest recente zondag 23:00. */
+export function weekVenster(nu: Date = new Date()): Venster {
+  const nl = new Date(nu.getTime() + amsterdamOffsetMin(nu.getTime()) * 60000);
+  const zondag = new Date(Date.UTC(nl.getUTCFullYear(), nl.getUTCMonth(), nl.getUTCDate() - nl.getUTCDay()));
+  let tot = amsterdamNaarUtc(zondag.getUTCFullYear(), zondag.getUTCMonth() + 1, zondag.getUTCDate(), 23);
+  if (tot > nu.getTime()) zondag.setUTCDate(zondag.getUTCDate() - 7);
+  tot = amsterdamNaarUtc(zondag.getUTCFullYear(), zondag.getUTCMonth() + 1, zondag.getUTCDate(), 23);
+  const vorige = new Date(zondag); vorige.setUTCDate(vorige.getUTCDate() - 7);
+  const van = amsterdamNaarUtc(vorige.getUTCFullYear(), vorige.getUTCMonth() + 1, vorige.getUTCDate(), 23);
+  return { van: new Date(van).toISOString(), tot: new Date(tot).toISOString() };
+}
+
+/** "14 t/m 20 december" (maandag t/m zondag van het venster). */
+export function vensterLabel(v: Venster): string {
+  const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', ...o });
+  const maandag = Date.parse(v.van) + 3 * 3600000; // zondag 23:00 + 3 uur valt op maandag
+  const zondag = Date.parse(v.tot) - 3600000;
+  const zelfdeMaand = fmt(maandag, { month: 'long' }) === fmt(zondag, { month: 'long' });
+  return zelfdeMaand
+    ? `${fmt(maandag, { day: 'numeric' })} t/m ${fmt(zondag, { day: 'numeric', month: 'long' })}`
+    : `${fmt(maandag, { day: 'numeric', month: 'long' })} t/m ${fmt(zondag, { day: 'numeric', month: 'long' })}`;
+}
+
+export type ProvincieTelling = { provincie: string; aantal: number };
+
+/** Aantal unieke leads per provincie, grootste eerst; zonder provincie = "Onbekend". */
+export function telPerProvincie(rijen: { lead_id: string; provincie: string | null }[]): { totaal: number; perProvincie: ProvincieTelling[] } {
+  const gezien = new Set<string>();
+  const per = new Map<string, number>();
+  for (const r of rijen) {
+    if (gezien.has(r.lead_id)) continue;
+    gezien.add(r.lead_id);
+    const p = r.provincie?.trim() || 'Onbekend';
+    per.set(p, (per.get(p) ?? 0) + 1);
+  }
+  const perProvincie = [...per.entries()]
+    .map(([provincie, aantal]) => ({ provincie, aantal }))
+    .sort((a, b) => (a.provincie === 'Onbekend' ? 1 : 0) - (b.provincie === 'Onbekend' ? 1 : 0) || b.aantal - a.aantal || a.provincie.localeCompare(b.provincie, 'nl'));
+  return { totaal: gezien.size, perProvincie };
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Onderwerp en inhoud (voor layout()) van het overzicht. Geen bedragen. */
+export function bouwWeekoverzichtMail(
+  klant: { name: string; contact_person?: string | null },
+  v: Venster,
+  telling: { totaal: number; perProvincie: ProvincieTelling[] },
+): { onderwerp: string; html: string } {
+  const label = vensterLabel(v);
+  const onderwerp = `Weekoverzicht leads ${klant.name}: ${label}`;
+  const aanhef = klant.contact_person?.trim() ? `Beste ${esc(klant.contact_person.trim().split(/\s+/)[0])},` : 'Beste,';
+  const regels = telling.perProvincie
+    .map(p => `<tr>
+      <td style="padding:10px 20px;font-size:14px;color:#334155;border-bottom:1px solid #f1f5f9">${esc(p.provincie)}</td>
+      <td style="padding:10px 20px;font-size:14px;color:#0f172a;font-weight:600;text-align:right;border-bottom:1px solid #f1f5f9">${p.aantal}</td>
+    </tr>`)
+    .join('');
+  const tabel = telling.totaal > 0
+    ? `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:20px 0;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+        <tr><td style="background-color:#f8fafc;padding:12px 20px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:1px">Provincie</td>
+            <td style="background-color:#f8fafc;padding:12px 20px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:1px;text-align:right">Leads</td></tr>
+        ${regels}
+        <tr><td style="padding:12px 20px;font-size:14px;font-weight:700;color:#0f172a">Totaal</td>
+            <td style="padding:12px 20px;font-size:14px;font-weight:700;color:#0f172a;text-align:right">${telling.totaal}</td></tr>
+      </table>`
+    : '';
+  const html = `
+    <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#0f172a">${aanhef}</p>
+    <p style="margin:0 0 8px;font-size:14px;color:#334155;line-height:1.6">
+      In de week van ${esc(label)} hebben we <strong>${telling.totaal} ${telling.totaal === 1 ? 'lead' : 'leads'}</strong> voor jullie gegenereerd${telling.totaal > 0 ? '. Zo zijn ze over de provincies verdeeld:' : '.'}
+    </p>
+    ${tabel}
+    <p style="margin:16px 0 0;font-size:14px;color:#334155;line-height:1.6">Met vriendelijke groet,<br>Don Keupink<br>Eigenaar, WarmeLeads</p>`;
+  return { onderwerp, html };
+}
+
+export type KlaarOverzicht = {
+  afspraak: WeekoverzichtAfspraak;
+  klant: { name: string; contact_person: string | null };
+  totaal: number;
+  perProvincie: ProvincieTelling[];
+  onderwerp: string;
+  html: string;
+};
+
+/** Stelt per afspraak het overzicht samen. Afspraken waarvan nog geen batch is gestart, slaan we over. */
+export async function stelWeekoverzichtenSamen(supabase: SupabaseClient, v: Venster): Promise<KlaarOverzicht[]> {
+  const { data: instelling, error } = await supabase.from('app_settings').select('value').eq('key', WEEKOVERZICHT_SLEUTEL).maybeSingle();
+  if (error) throw new Error(`weekoverzicht: ${error.message}`);
+  const afspraken = leesWeekoverzichtAfspraken(instelling?.value as string | null | undefined);
+  const uit: KlaarOverzicht[] = [];
+  for (const a of afspraken) {
+    /* Gestart = de eerste lead kwam vóór het einde van deze week binnen. */
+    const { data: eerste } = await supabase
+      .from('lead_assignments')
+      .select('id')
+      .in('batch_id', a.batch_ids)
+      .lt('assigned_at', v.tot)
+      .limit(1);
+    if (!eerste || eerste.length === 0) continue;
+
+    const rijen: { lead_id: string; provincie: string | null }[] = [];
+    for (let p = 0; p < 50; p++) {
+      const { data, error: e } = await supabase
+        .from('lead_assignments')
+        .select('lead_id, leads(provincie)')
+        .in('batch_id', a.batch_ids)
+        .gte('assigned_at', v.van)
+        .lt('assigned_at', v.tot)
+        .order('id')
+        .range(p * 1000, p * 1000 + 999);
+      if (e) throw new Error(`weekoverzicht leads: ${e.message}`);
+      for (const r of data ?? []) {
+        const lead = (Array.isArray(r.leads) ? r.leads[0] : r.leads) as { provincie?: string | null } | null;
+        rijen.push({ lead_id: r.lead_id as string, provincie: lead?.provincie ?? null });
+      }
+      if (!data || data.length < 1000) break;
+    }
+
+    const { data: k } = await supabase.from('customers').select('name, contact_person').eq('id', a.customer_id).maybeSingle();
+    const klant = { name: (k?.name as string | undefined) ?? 'klant', contact_person: (k?.contact_person as string | null | undefined) ?? null };
+    const telling = telPerProvincie(rijen);
+    uit.push({ afspraak: a, klant, ...telling, ...bouwWeekoverzichtMail(klant, v, telling) });
+  }
+  return uit;
+}

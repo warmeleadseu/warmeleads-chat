@@ -95,6 +95,10 @@
     {
       "path": "/api/cron/leadbevestiging",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/weekoverzicht-klant",
+      "schedule": "5 22 * * 0"
     }
   ]
 }
