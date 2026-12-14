@@ -17,7 +17,7 @@ import {
   bouwOverzichtMail,
   stelOverzichtSamen,
   vorigeWeek,
-  wachtOpResultaat,
+  nogInTeVullen,
   weekKort,
   type Actie,
   type AfspraakResultatenInstelling,
@@ -103,7 +103,8 @@ export async function GET(request: NextRequest) {
   const afgerond = (al?.length ?? 0) > 0;
 
   const rijen = await laadAfspraken(supabase, inst);
-  const open = rijen.filter(r => wachtOpResultaat(r, week.tot)).sort((a, b) => (a.afspraak_op ?? '').localeCompare(b.afspraak_op ?? ''));
+  /* Zonder datum achteraan in de herinnering. */
+  const open = rijen.filter(r => nogInTeVullen(r, week.tot)).sort((a, b) => (a.afspraak_op ?? '9999').localeCompare(b.afspraak_op ?? '9999') || a.naam.localeCompare(b.naam, 'nl'));
   const portaalUrl = `${EMAIL_BASE_URL}/portal?afspraken=1`;
 
   const sp = request.nextUrl.searchParams;

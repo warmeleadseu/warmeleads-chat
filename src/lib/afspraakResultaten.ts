@@ -233,6 +233,14 @@ export function wachtOpResultaat(r: Pick<AfspraakRij, 'afspraak_op' | 'resultaat
   return r.afspraak_op !== null && r.afspraak_op <= tot && r.resultaat === null;
 }
 
+/**
+ * Telt mee voor de herinnering op maandag: wacht op een resultaat, of heeft
+ * nog geen datum en geen resultaat (dan weten we niet of hij al geweest is).
+ */
+export function nogInTeVullen(r: Pick<AfspraakRij, 'afspraak_op' | 'resultaat'>, tot: string): boolean {
+  return wachtOpResultaat(r, tot) || (r.afspraak_op === null && r.resultaat === null);
+}
+
 export function teFactureren<T extends Pick<AfspraakRij, 'resultaat' | 'gefactureerd_week' | 'branch'>>(rijen: T[], prijzen: Record<string, number>): T[] {
   return rijen.filter(r => r.resultaat === 'doorgegaan' && !r.gefactureerd_week && prijzen[r.branch] !== undefined);
 }

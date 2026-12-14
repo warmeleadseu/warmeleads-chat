@@ -5,6 +5,7 @@ import {
   bouwHerinneringMail,
   bouwOverzichtMail,
   leesAfspraakInstelling,
+  nogInTeVullen,
   nlMiddernacht,
   pasToe,
   resultaatTekst,
@@ -147,6 +148,10 @@ describe('overzicht en factuur', () => {
 
   it('wacht op resultaat: datum voorbij en niets ingevuld', () => {
     expect(alle.filter(r => wachtOpResultaat(r, WEEK.tot)).map(r => r.assignment_id)).toEqual([open.assignment_id]);
+    const zonderDatum = rij({});
+    expect(nogInTeVullen(zonderDatum, WEEK.tot)).toBe(true);
+    expect(nogInTeVullen(oudZonderDatum, WEEK.tot)).toBe(false);
+    expect(nogInTeVullen(toekomst, WEEK.tot)).toBe(false);
   });
 
   it('de mails bevatten geen bedragen en ontsnappen namen', () => {
