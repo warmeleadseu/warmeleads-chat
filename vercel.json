@@ -107,6 +107,10 @@
     {
       "path": "/api/cron/afspraak-resultaten?moment=vrijdag",
       "schedule": "0 14,15 * * 5"
+    },
+    {
+      "path": "/api/cron/webhook-nasturen",
+      "schedule": "0 8 * * *"
     }
   ]
 }

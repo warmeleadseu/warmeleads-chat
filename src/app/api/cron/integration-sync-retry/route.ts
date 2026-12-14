@@ -10,6 +10,7 @@ import { syncAssignmentToTeamleader } from '@/lib/teamleader/syncAssignment';
 import { TEAMLEADER_PROVIDER } from '@/lib/teamleader/types';
 import { getTeamleaderConnectionState } from '@/lib/teamleader/integrationRepo';
 import { syncAssignmentToOutboundWebhook } from '@/lib/integrations/outboundWebhook/syncAssignment';
+import { inAchterstand } from '@/lib/integrations/outboundWebhook/nasturen';
 import { verifyCronAuth } from '@/lib/cronAuth';
 import { MAX_SYNC_ATTEMPTS } from '@/lib/integrations/syncPogingen';
 import { meldIntegratieStoringen } from '@/lib/integrations/storingMelding';
@@ -226,7 +227,9 @@ export async function GET(request: NextRequest) {
     if (
       isOutboundWebhookSyncReady(webhookConfig) &&
       lead?.bron !== 'demo' &&
-      isBranchAllowed(webhookConfig.settings as OutboundWebhookSettings, lead?.branch ?? null)
+      isBranchAllowed(webhookConfig.settings as OutboundWebhookSettings, lead?.branch ?? null) &&
+      /* Achterstand die gefaseerd wordt nagestuurd: dat doet de ochtendronde (webhook-nasturen). */
+      !inAchterstand(webhookConfig.settings, a.assigned_at)
     ) {
       providers.push(OUTBOUND_WEBHOOK_PROVIDER);
     }
