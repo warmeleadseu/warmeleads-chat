@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CalendarDaysIcon } from '@heroicons/react/24/outline';
 import { SheetModal } from '../_ui';
 import { useAfspraakResultaten, type VraagLead } from './context';
 
@@ -48,6 +49,19 @@ export default function AfspraakDatumVraag({ lead, klant, onKlaar }: { lead: Vra
       />
       <p className="mt-2 text-xs text-slate-400">Na de afspraak vul je bij de lead in of hij is doorgegaan, geannuleerd of verplaatst.</p>
       {fout && <p className="mt-2 text-sm text-red-600">{fout}</p>}
+      {lead.naarAgenda && (
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={() => { onKlaar(); lead.naarAgenda?.(); }}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+          >
+            <CalendarDaysIcon className="h-4 w-4" />
+            Liever in de agenda zetten
+          </button>
+          <p className="mt-1.5 text-center text-xs text-slate-400">De datum nemen we dan over uit de agenda.</p>
+        </div>
+      )}
     </SheetModal>
   );
 }

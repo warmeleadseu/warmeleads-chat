@@ -56,6 +56,11 @@ export type AfspraakResultatenInstelling = {
   rompslomp?: RompslompAfspraakFactuur;
   /** Maandag (YYYY-MM-DD) van de eerste week met een overzicht. */
   start_week: string;
+  /**
+   * Alleen afspraken die op of na deze dag (YYYY-MM-DD, Nederlandse tijd) op
+   * status "afspraak" zijn gezet. Wat daarvoor viel, is al met de hand afgerekend.
+   */
+  vanaf?: string;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,6 +105,8 @@ export function leesAfspraakInstelling(raw: string | null | undefined): Afspraak
     prijzen,
     start_week: start,
   };
+  const vanaf = geldigeDatum(a.vanaf);
+  if (vanaf) uit.vanaf = vanaf;
   const r = a.rompslomp as Record<string, unknown> | undefined;
   const geheel = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
   if (r && typeof r === 'object' && geheel(r.company_id) && geheel(r.contact_id)) {
@@ -120,6 +127,13 @@ export function nlMoment(nu: Date): { datum: string; weekdag: number; uur: numbe
   const g = (t: string) => p.find(x => x.type === t)?.value ?? '';
   const dagen = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   return { datum: `${g('year')}-${g('month')}-${g('day')}`, weekdag: dagen.indexOf(g('weekday')) + 1, uur: Number(g('hour')) };
+}
+
+/** 00:00 Nederlandse tijd op die dag, als ISO-tijdstip (UTC). */
+export function nlMiddernacht(datum: string): string {
+  const [j, m, d] = datum.split('-').map(Number);
+  const gok = Date.UTC(j, m - 1, d);
+  return new Date(gok - nlMoment(new Date(gok)).uur * 3600000).toISOString();
 }
 
 export function plusDagen(datum: string, n: number): string {

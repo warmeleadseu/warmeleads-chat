@@ -52,7 +52,8 @@ export default function BookAppointmentModal({
     branch?: string;
   };
   onClose: () => void;
-  onCreated: () => void;
+  /** Na het aanmaken; met het begintijdstip van de afspraak. */
+  onCreated: (startsAt?: string) => void;
 }) {
   const branches = customer.branches || [];
   const [branch, setBranch] = useState<string>(initialLead?.branch || branches[0] || '');
@@ -179,7 +180,7 @@ export default function BookAppointmentModal({
         setErr(data.error || 'Aanmaken mislukt');
         return;
       }
-      onCreated();
+      onCreated(selectedStart);
     } finally {
       setSubmitting(false);
     }

@@ -96,6 +96,7 @@ import { ReclamatieUitkomst } from './_components/ReclamatieUitkomst';
 import { useAfspraakResultaten } from './_afspraakresultaten/context';
 import { AfspraakResultatenKaart } from './_afspraakresultaten/AfspraakLijst';
 import ResultaatBediening from './_afspraakresultaten/ResultaatBediening';
+import { nlMoment } from '@/lib/afspraakResultaten';
 
 function WhatsAppIcon({ className }: { className?: string }) {
   return (
@@ -394,10 +395,17 @@ export default function PortalPage() {
   const afspraakResultaten = useAfspraakResultaten();
   /* Bij een afspraakpartner (afspraakresultaten aan) vragen we de afspraakdatum in plaats van de agenda. */
   const { doetMee: afspraakDoetMee, vraagDatum: vraagAfspraakDatum } = afspraakResultaten;
+  /* De agent kiest: alleen de datum, of (als hij mag inplannen) de afspraak in de agenda. */
   const naAfspraak = useCallback((l: Lead) => {
-    if (afspraakDoetMee(l.branch)) vraagAfspraakDatum({ lead_id: l.id, naam: l.naam_klant, branch: l.branch });
-    else setSchedulePromptLead(l);
-  }, [afspraakDoetMee, vraagAfspraakDatum]);
+    if (afspraakDoetMee(l.branch)) {
+      vraagAfspraakDatum({
+        lead_id: l.id,
+        naam: l.naam_klant,
+        branch: l.branch,
+        naarAgenda: canScheduleAppointments ? () => { setSchedulePromptLead(l); setShowBookFromLead(true); } : undefined,
+      });
+    } else setSchedulePromptLead(l);
+  }, [afspraakDoetMee, vraagAfspraakDatum, canScheduleAppointments]);
   const [geenGehoorLead, setGeenGehoorLead] = useState<Lead | null>(null);
   const [belronde, setBelronde] = useState<BelrondeSoort | null>(null);
   /* Zonder de terugbelfunctie staat de status niet in de keuzelijsten. */
@@ -2720,7 +2728,11 @@ export default function PortalPage() {
           }
           initialLead={leadRowToAppointmentPrefill(schedulePromptLead as unknown as Record<string, unknown>)}
           onClose={dismissSchedulePrompt}
-          onCreated={() => {
+          onCreated={(startsAt) => {
+            /* Bij een afspraakpartner telt de agendadatum meteen als afspraakdatum. */
+            if (startsAt && afspraakDoetMee(schedulePromptLead.branch)) {
+              void afspraakResultaten.opslaan(schedulePromptLead.id, { afspraak_op: nlMoment(new Date(startsAt)).datum });
+            }
             dismissSchedulePrompt();
             showToast('Afspraak ingepland in je agenda');
           }}
@@ -2800,7 +2812,8 @@ function LeadDetailPanel({
   const terugbelMoment = terugbel.momenten.find((m) => m.lead_id === lead.id) ?? null;
   const afspraakResultaten = useAfspraakResultaten();
   const afspraakRij = afspraakResultaten.perLead.get(lead.id);
-  const toonAfspraak = afspraakResultaten.doetMee(lead.branch) && (lead.status === 'afspraak' || Boolean(afspraakRij));
+  /* Alleen afspraken die meedoen (de server houdt de grens van 6 december aan). */
+  const toonAfspraak = afspraakResultaten.doetMee(lead.branch) && Boolean(afspraakRij);
 
   const requestClose = () => {
     if (notesDirty) {

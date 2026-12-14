@@ -5,6 +5,7 @@ import {
   bouwHerinneringMail,
   bouwOverzichtMail,
   leesAfspraakInstelling,
+  nlMiddernacht,
   pasToe,
   resultaatTekst,
   stelOverzichtSamen,
@@ -43,6 +44,10 @@ describe('leesAfspraakInstelling', () => {
     expect(i?.prijzen).toEqual({ thuisbatterij: 115 });
     expect(i?.rompslomp?.contact_id).toBe(587405152);
   });
+  it('leest de grens (vanaf) als die geldig is', () => {
+    expect(leesAfspraakInstelling(JSON.stringify({ ...INST, vanaf: '2026-12-06' }))?.vanaf).toBe('2026-12-06');
+    expect(leesAfspraakInstelling(JSON.stringify({ ...INST, vanaf: 'gisteren' }))?.vanaf).toBeUndefined();
+  });
   it('staat uit zonder partner, prijzen of startweek', () => {
     expect(leesAfspraakInstelling(null)).toBeNull();
     expect(leesAfspraakInstelling('{kapot')).toBeNull();
@@ -60,6 +65,10 @@ describe('weken en momenten', () => {
     expect(vorigeWeek(new Date('2026-12-20T22:30:00Z'))).toEqual({ van: '2026-12-07', tot: '2026-12-13' });
     /* Maandag 00:30 in Nederland is al de volgende. */
     expect(vorigeWeek(new Date('2026-12-20T23:30:00Z'))).toEqual(WEEK);
+  });
+  it('middernacht in Nederland, winter en zomer', () => {
+    expect(nlMiddernacht('2026-12-06')).toBe('2026-12-05T23:00:00.000Z');
+    expect(nlMiddernacht('2027-06-14')).toBe('2027-06-13T22:00:00.000Z');
   });
   it('labels', () => {
     expect(weekLabel(WEEK)).toBe('14 t/m 20 december');

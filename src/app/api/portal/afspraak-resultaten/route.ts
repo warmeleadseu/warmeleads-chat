@@ -6,7 +6,7 @@ import { agentMayAccessAssignment } from '@/lib/portalAgentLeadScope';
 import { logLeadActivity } from '@/lib/leadActivities';
 import { scopeVan } from '@/lib/terugbellenServer';
 import { RESULTATEN, pasToe, vorigeWeek, type Resultaat, type Stand, type Wijziging } from '@/lib/afspraakResultaten';
-import { laadAfspraakInstelling, laadAfspraken } from '@/lib/afspraakResultatenServer';
+import { laadAfspraakInstelling, laadAfspraken, opAfspraakSinds } from '@/lib/afspraakResultatenServer';
 
 /**
  * Afspraakresultaten in het portaal (src/lib/afspraakResultaten.ts). Alleen
@@ -90,6 +90,15 @@ export async function PUT(request: NextRequest) {
     .maybeSingle();
   if (bFout) return NextResponse.json({ error: 'Afspraak kon niet worden geladen' }, { status: 500 });
   const huidig: Stand = (bestaand as Stand | null) ?? { afspraak_op: null, resultaat: null, verplaatst_van: null, gefactureerd_week: null };
+
+  /* Afspraken van vóór de grens zijn al afgerekend; die nemen we niet (opnieuw) op. */
+  if (!bestaand && inst.vanaf) {
+    const sinds = await opAfspraakSinds(supabase, inst, toewijzing.id as string).catch(() => null);
+    if (!sinds || !sinds.has(toewijzing.id as string)) {
+      const [j, m, d] = inst.vanaf.split('-').map(Number);
+      return NextResponse.json({ error: `Deze lead staat al van vóór ${d}-${m}-${j} op afspraak en is al afgerekend` }, { status: 400 });
+    }
+  }
 
   const uitkomst = pasToe(huidig, wijziging);
   if (!uitkomst.ok) return NextResponse.json({ error: uitkomst.fout }, { status: huidig.gefactureerd_week ? 409 : 400 });

@@ -12,7 +12,13 @@ import AfspraakLijst from './AfspraakLijst';
  * anders blijft het bij één verzoek en verandert er niets.
  */
 
-export type VraagLead = { lead_id: string; naam: string; branch: string };
+export type VraagLead = {
+  lead_id: string;
+  naam: string;
+  branch: string;
+  /** Als de agent mag inplannen: in plaats van alleen de datum de afspraak in de agenda zetten. */
+  naarAgenda?: () => void;
+};
 
 type Ctx = {
   aan: boolean;
@@ -83,7 +89,12 @@ export function AfspraakResultatenProvider({ children }: { children: React.React
   }, [ververs]);
 
   const doetMee = useCallback((branch: string) => branches.includes(branch), [branches]);
-  const vraagDatum = useCallback((lead: VraagLead) => { if (aan && branches.includes(lead.branch)) setVraag(lead); }, [aan, branches]);
+  const vraagDatum = useCallback((lead: VraagLead) => {
+    if (!aan || !branches.includes(lead.branch)) return;
+    setVraag(lead);
+    /* De lead staat nu op afspraak: opnieuw laden zodat hij in de lijst en bij de lead verschijnt. */
+    void ververs();
+  }, [aan, branches, ververs]);
   const perLead = useMemo(() => new Map(afspraken.map(a => [a.lead_id, a])), [afspraken]);
 
   const waarde = useMemo<Ctx>(() => (aan

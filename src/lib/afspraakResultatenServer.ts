@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   AFSPRAAK_RESULTATEN_SLEUTEL,
   leesAfspraakInstelling,
+  nlMiddernacht,
   type AfspraakResultatenInstelling,
   type AfspraakRij,
   type Resultaat,
@@ -27,6 +28,29 @@ type ResultaatRij = {
 export type AfspraakMetScope = AfspraakRij & { portal_user_id: string | null; status: string | null };
 
 const PAGINA = 1000;
+
+/**
+ * Toewijzingen die op of na inst.vanaf op status "afspraak" zijn gezet
+ * (lead_status_wijzigingen). null = geen grens ingesteld, alles telt.
+ */
+export async function opAfspraakSinds(supabase: SupabaseClient, inst: AfspraakResultatenInstelling, assignmentId?: string): Promise<Set<string> | null> {
+  if (!inst.vanaf) return null;
+  const uit = new Set<string>();
+  for (let p = 0; p < 20; p++) {
+    let q = supabase
+      .from('lead_status_wijzigingen')
+      .select('assignment_id')
+      .eq('customer_id', inst.partner_customer_id)
+      .eq('naar', 'afspraak')
+      .gte('gewijzigd_op', nlMiddernacht(inst.vanaf));
+    if (assignmentId) q = q.eq('assignment_id', assignmentId);
+    const { data, error } = await q.order('id').range(p * PAGINA, p * PAGINA + PAGINA - 1);
+    if (error) throw new Error(`statuswijzigingen: ${error.message}`);
+    for (const r of data ?? []) if (r.assignment_id) uit.add(r.assignment_id as string);
+    if (!data || data.length < PAGINA) break;
+  }
+  return uit;
+}
 
 /**
  * Alle afspraken van de partner: toewijzingen op status "afspraak", plus alles
@@ -63,6 +87,9 @@ export async function laadAfspraken(supabase: SupabaseClient, inst: AfspraakResu
     for (const r of (data ?? []) as unknown as ToewijzingRij[]) toewijzingen.set(r.id, r);
     if (!data || data.length < PAGINA) break;
   }
+  /* Wat vóór de grens op afspraak kwam, is al afgerekend; tenzij er al een datum of resultaat bij staat. */
+  const sinds = await opAfspraakSinds(supabase, inst);
+  if (sinds) for (const id of [...toewijzingen.keys()]) if (!sinds.has(id) && !resultaten.has(id)) toewijzingen.delete(id);
   const ontbrekend = [...resultaten.keys()].filter(id => !toewijzingen.has(id));
   for (let i = 0; i < ontbrekend.length; i += 200) {
     const { data, error } = await supabase.from('lead_assignments').select(VELDEN).in('id', ontbrekend.slice(i, i + 200));
