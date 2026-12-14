@@ -9,20 +9,19 @@ import { isMobielNummer, whatsappLink, whatsappNummer, whatsappTekst, WHATSAPP_S
 
 /**
  * WhatsApp na 3× voicemail. GET geeft de wa.me-link met het bericht al
- * ingevuld (namens de accountmanager van de prospect, anders wie kijkt).
- * De accountmanager verstuurt hem zelf vanaf zijn eigen telefoon; POST legt
- * alleen vast dat hij op de knop drukte.
+ * ingevuld, namens wie op de knop drukt: het bericht gaat immers vanaf diens
+ * eigen WhatsApp (een wa.me-link kan geen afzender kiezen). Het nummer uit
+ * het eigen profiel tonen we erbij, zodat duidelijk is waar het vandaan komt.
+ * POST legt alleen vast dat er op de knop is gedrukt.
  */
 
 type Supa = ReturnType<typeof createServerClient>;
 
-async function amNaam(supabase: Supa, amId: string | null, kijker: { id: string; name?: string | null }): Promise<string> {
-  if (amId && amId !== kijker.id) {
-    const { data } = await supabase.from('admin_users').select('name, is_active').eq('id', amId).maybeSingle();
-    if (data && data.is_active !== false && data.name) return pickFirstName(String(data.name)) || String(data.name);
-  }
-  const naam = kijker.name || '';
-  return pickFirstName(naam) || naam || 'WarmeLeads';
+/** Naam en profielnummer van wie op de knop drukt. */
+async function afzender(supabase: Supa, kijker: { id: string; name?: string | null }): Promise<{ naam: string; nummer: string | null }> {
+  const { data } = await supabase.from('admin_users').select('name, phone').eq('id', kijker.id).maybeSingle();
+  const vol = String(data?.name || kijker.name || '');
+  return { naam: pickFirstName(vol) || vol || 'WarmeLeads', nummer: whatsappNummer((data?.phone as string | null) ?? null) };
 }
 
 async function laatsteKeer(supabase: Supa, id: string): Promise<{ op: string; door: string | null } | null> {
@@ -59,15 +58,16 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
 
   const nummer = whatsappNummer(prospect.phone as string | null);
   const verstuurd = await laatsteKeer(supabase, id);
-  if (!nummer) return NextResponse.json({ nummer: null, mobiel: false, url: null, tekst: null, verstuurd });
+  const van = await afzender(supabase, admin);
+  if (!nummer) return NextResponse.json({ nummer: null, mobiel: false, url: null, tekst: null, verstuurd, eigen_nummer: van.nummer });
 
   const tekst = whatsappTekst({
     voornaam: pickFirstName(String(prospect.contact_person ?? '')) || null,
-    am: await amNaam(supabase, (prospect.account_manager_id as string | null) ?? null, admin),
+    am: van.naam,
     bedrijf: (prospect.company_name as string | null) ?? null,
     link: contactUrl(id),
   });
-  return NextResponse.json({ nummer, mobiel: isMobielNummer(nummer), url: whatsappLink(nummer, tekst), tekst, verstuurd });
+  return NextResponse.json({ nummer, mobiel: isMobielNummer(nummer), url: whatsappLink(nummer, tekst), tekst, verstuurd, eigen_nummer: van.nummer });
 }
 
 export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {

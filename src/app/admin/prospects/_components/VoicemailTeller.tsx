@@ -137,7 +137,10 @@ export function VoicemailTeller({ prospectId, onGewijzigd }: {
   );
 }
 
-type WhatsAppInfo = { nummer: string | null; mobiel: boolean; url: string | null; tekst: string | null; verstuurd: { op: string; door: string | null } | null };
+type WhatsAppInfo = { nummer: string | null; mobiel: boolean; url: string | null; tekst: string | null; verstuurd: { op: string; door: string | null } | null; eigen_nummer?: string | null };
+
+/** 31612345678 → +31 6 12345678 (leesbaar), andere nummers als +cijfers. */
+const toonNummer = (n: string) => (/^316\d{8}$/.test(n) ? `+31 6 ${n.slice(3)}` : `+${n}`);
 
 /**
  * Na de 3e voicemail: een WhatsApp met het contactverzoek, verstuurd vanaf de
@@ -187,7 +190,8 @@ function WhatsAppKnop({ prospectId }: { prospectId: string }) {
       </div>
       {info.verstuurd
         ? <p className="mt-1 text-[11px] text-emerald-700">WhatsApp gestuurd {voicemailMoment(info.verstuurd.op)}{info.verstuurd.door ? ` door ${info.verstuurd.door}` : ''}.</p>
-        : <p className="mt-1 text-[11px] text-slate-500">Opent WhatsApp op je eigen telefoon of WhatsApp Web met het bericht al ingevuld; jij drukt op verzenden.</p>}
+        : <p className="mt-1 text-[11px] text-slate-500">Opent WhatsApp op je telefoon of WhatsApp Web met het bericht al ingevuld, namens jou; jij drukt op verzenden.</p>}
+      <p className="mt-0.5 text-[11px] text-slate-500">Gaat vanaf je eigen WhatsApp{info.eigen_nummer ? ` (${toonNummer(info.eigen_nummer)})` : ''}.</p>
       {!info.mobiel && <p className="mt-1 text-[11px] text-amber-800">Let op: +{info.nummer} lijkt geen 06-nummer, mogelijk heeft dit nummer geen WhatsApp.</p>}
       {toonTekst && info.tekst && <p className="mt-1 whitespace-pre-wrap rounded-md bg-white p-2 text-[11px] text-slate-600 ring-1 ring-slate-200">{info.tekst}</p>}
     </div>
