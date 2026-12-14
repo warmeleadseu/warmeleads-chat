@@ -87,3 +87,36 @@ export function maskeerTelefoon(tel: string | null | undefined): string | null {
   if (cijfers.length < 6) return null;
   return `${cijfers.slice(0, 2)}••••${cijfers.slice(-3)}`;
 }
+
+/* ── WhatsApp na 3× voicemail ─────────────────────────────────────────────
+ * Naast de mail kan de accountmanager met één tik een WhatsApp sturen vanaf
+ * zijn eigen telefoon (wa.me-link met het bericht al ingevuld). Wij
+ * versturen niets zelf; we leggen alleen vast dat er op de knop is gedrukt.
+ */
+export const WHATSAPP_SOORT = 'voicemail_whatsapp';
+
+/** Telefoonnummer naar het internationale formaat van wa.me (alleen cijfers), of null. */
+export function whatsappNummer(tel: string | null | undefined): string | null {
+  let d = (tel ?? '').trim().replace(/^\+/, '00').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = `31${d.slice(1)}`;
+  if (d.startsWith('310')) d = `31${d.slice(3)}`; // +31 (0)6 …
+  if (d.length < 10 || d.length > 15) return null;
+  return d;
+}
+
+/** Nederlands mobiel nummer (06)? Alleen daarop zit vrijwel altijd WhatsApp. */
+export function isMobielNummer(nummer: string | null): boolean {
+  return !!nummer && /^316\d{8}$/.test(nummer);
+}
+
+export function whatsappTekst(o: { voornaam?: string | null; am: string; bedrijf?: string | null; link: string }): string {
+  const aanhef = o.voornaam ? `Goedendag ${o.voornaam}` : 'Goedendag';
+  const over = o.bedrijf ? ` over klantaanvragen voor ${o.bedrijf}` : ' over klantaanvragen via WarmeLeads';
+  return `${aanhef}, met ${o.am} van WarmeLeads. Ik heb u een paar keer geprobeerd te bellen${over}, maar kreeg steeds uw voicemail. `
+    + `Wanneer komt het u het beste uit om even kort te bellen? U kunt hier ook zelf een terugbelmoment kiezen: ${o.link}`;
+}
+
+export function whatsappLink(nummer: string, tekst: string): string {
+  return `https://wa.me/${nummer}?text=${encodeURIComponent(tekst)}`;
+}

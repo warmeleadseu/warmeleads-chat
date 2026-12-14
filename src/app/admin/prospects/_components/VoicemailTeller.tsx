@@ -130,8 +130,66 @@ export function VoicemailTeller({ prospectId, onGewijzigd }: {
         </button>
       )}
       {melding && <p className={`mt-1 text-xs ${melding.goed ? 'text-emerald-700' : 'text-amber-800'}`}>{melding.tekst}</p>}
-      {vm && vm.aantal < 3 && <p className="mt-1 text-[11px] text-slate-400">Bij de 3e voicemail krijgt de prospect automatisch een mail met een contactverzoek.</p>}
+      {vm && vm.aantal < 3 && <p className="mt-1 text-[11px] text-slate-400">Bij de 3e voicemail krijgt de prospect automatisch een mail met een contactverzoek en kun je een WhatsApp sturen.</p>}
+      {vm && vm.aantal >= 3 && <WhatsAppKnop prospectId={prospectId} />}
       {fout && <p className="mt-1 text-xs text-rose-600">{fout}</p>}
+    </div>
+  );
+}
+
+type WhatsAppInfo = { nummer: string | null; mobiel: boolean; url: string | null; tekst: string | null; verstuurd: { op: string; door: string | null } | null };
+
+/**
+ * Na de 3e voicemail: een WhatsApp met het contactverzoek, verstuurd vanaf de
+ * eigen telefoon van de accountmanager (WhatsApp opent met het bericht al
+ * ingevuld). Wij leggen alleen vast dat erop is gedrukt.
+ */
+function WhatsAppKnop({ prospectId }: { prospectId: string }) {
+  const [info, setInfo] = useState<WhatsAppInfo | null>(null);
+  const [toonTekst, setToonTekst] = useState(false);
+
+  useEffect(() => {
+    let weg = false;
+    void (async () => {
+      try {
+        const res = await adminFetch(`/api/admin/prospects/${prospectId}/whatsapp`);
+        if (res.ok && !weg) setInfo((await res.json()) as WhatsAppInfo);
+      } catch { /* knop blijft weg */ }
+    })();
+    return () => { weg = true; };
+  }, [prospectId]);
+
+  if (!info) return null;
+  if (!info.url) return <p className="mt-2 text-[11px] text-slate-500">WhatsApp: geen bruikbaar telefoonnummer bekend.</p>;
+
+  const vastleggen = () => {
+    void adminFetch(`/api/admin/prospects/${prospectId}/whatsapp`, { method: 'POST' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { verstuurd?: WhatsAppInfo['verstuurd'] } | null) => { if (d?.verstuurd) setInfo(i => (i ? { ...i, verstuurd: d.verstuurd ?? null } : i)); })
+      .catch(() => {});
+  };
+
+  return (
+    <div className="mt-2 border-t border-amber-200 pt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href={info.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={vastleggen}
+          className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-green-600 px-3 text-xs font-semibold text-white hover:bg-green-700"
+        >
+          💬 {info.verstuurd ? 'Nog een WhatsApp sturen' : 'Stuur WhatsApp'}
+        </a>
+        <button type="button" onClick={() => setToonTekst(t => !t)} className="text-[11px] font-medium text-slate-500 hover:underline">
+          {toonTekst ? 'Bericht verbergen' : 'Bericht bekijken'}
+        </button>
+      </div>
+      {info.verstuurd
+        ? <p className="mt-1 text-[11px] text-emerald-700">WhatsApp gestuurd {voicemailMoment(info.verstuurd.op)}{info.verstuurd.door ? ` door ${info.verstuurd.door}` : ''}.</p>
+        : <p className="mt-1 text-[11px] text-slate-500">Opent WhatsApp op je eigen telefoon of WhatsApp Web met het bericht al ingevuld; jij drukt op verzenden.</p>}
+      {!info.mobiel && <p className="mt-1 text-[11px] text-amber-800">Let op: +{info.nummer} lijkt geen 06-nummer, mogelijk heeft dit nummer geen WhatsApp.</p>}
+      {toonTekst && info.tekst && <p className="mt-1 whitespace-pre-wrap rounded-md bg-white p-2 text-[11px] text-slate-600 ring-1 ring-slate-200">{info.tekst}</p>}
     </div>
   );
 }

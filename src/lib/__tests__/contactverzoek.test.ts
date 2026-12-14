@@ -68,3 +68,27 @@ describe('mail na 3× voicemail', async () => {
     expect(html).not.toContain('undefined');
   });
 });
+
+describe('WhatsApp na 3× voicemail', () => {
+  it('zet Nederlandse nummers om naar het wa.me-formaat', async () => {
+    const { whatsappNummer, isMobielNummer } = await import('../contactverzoek');
+    expect(whatsappNummer('06-12 34 56 78')).toBe('31612345678');
+    expect(whatsappNummer('+31 6 12345678')).toBe('31612345678');
+    expect(whatsappNummer('+31 (0)6 12345678')).toBe('31612345678');
+    expect(whatsappNummer('0031612345678')).toBe('31612345678');
+    expect(whatsappNummer('+32 470 12 34 56')).toBe('32470123456');
+    expect(whatsappNummer('12345')).toBeNull();
+    expect(whatsappNummer(null)).toBeNull();
+    expect(isMobielNummer(whatsappNummer('0612345678'))).toBe(true);
+    expect(isMobielNummer(whatsappNummer('0851234567'))).toBe(false);
+  });
+  it('bericht met naam, bedrijf en link; link is gecodeerd', async () => {
+    const { whatsappTekst, whatsappLink } = await import('../contactverzoek');
+    const t = whatsappTekst({ voornaam: 'Piet', am: 'Don', bedrijf: 'Zon & Co', link: 'https://warmeleads.eu/contact/x?t=y' });
+    expect(t).toContain('Goedendag Piet, met Don van WarmeLeads');
+    expect(t).toContain('voor Zon & Co');
+    expect(t.endsWith('https://warmeleads.eu/contact/x?t=y')).toBe(true);
+    expect(whatsappTekst({ am: 'Don', link: 'L' })).toMatch(/^Goedendag, met Don/);
+    expect(whatsappLink('31612345678', 'a & b')).toBe('https://wa.me/31612345678?text=a%20%26%20b');
+  });
+});
