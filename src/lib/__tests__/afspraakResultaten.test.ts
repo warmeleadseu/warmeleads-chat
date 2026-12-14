@@ -4,6 +4,9 @@ import {
   bouwAfspraakFactuur,
   bouwHerinneringMail,
   bouwOverzichtMail,
+  bouwVrijdagMail,
+  dezeWeek,
+  isVrijdagMoment,
   leesAfspraakInstelling,
   nogInTeVullen,
   nlMiddernacht,
@@ -95,6 +98,25 @@ describe('bepaalActie', () => {
   it('zomertijd: 18:00 UTC is 20:00 in Nederland', () => {
     expect(bepaalActie(new Date('2027-06-14T18:00:00Z'), { ...basis, week: { van: '2027-06-07', tot: '2027-06-13' } })).toBe('afronden');
     expect(bepaalActie(new Date('2027-06-14T19:00:00Z'), { ...basis, week: { van: '2027-06-07', tot: '2027-06-13' } })).toBe('niets');
+  });
+});
+
+describe('vrijdag', () => {
+  it('vrijdag 16:00 NL over de lopende week, vanaf de startweek', () => {
+    expect(dezeWeek(new Date('2026-12-18T15:00:00Z'))).toEqual(WEEK);
+    expect(isVrijdagMoment(new Date('2026-12-18T15:00:00Z'), '2026-12-14')).toBe(true);
+    expect(isVrijdagMoment(new Date('2026-12-18T14:00:00Z'), '2026-12-14')).toBe(false);
+    expect(isVrijdagMoment(new Date('2026-12-19T15:00:00Z'), '2026-12-14')).toBe(false);
+    expect(isVrijdagMoment(new Date('2026-12-11T15:00:00Z'), '2026-12-14')).toBe(false);
+    expect(isVrijdagMoment(new Date('2027-06-18T14:00:00Z'), '2026-12-14')).toBe(true); // zomertijd
+  });
+  it('noemt de deadline en de open afspraken, zonder bedragen', () => {
+    const m = bouwVrijdagMail(INST, WEEK, [rij({ afspraak_op: '2026-12-19' }), rij({})], 'https://www.warmeleads.eu/portal?afspraken=1');
+    expect(m.onderwerp).toBe('Afspraakresultaten 14 t/m 20 december bijwerken vóór maandag 20:00');
+    expect(m.html).toContain('Maandag om 20:00');
+    expect(m.html).toContain('2 afspraken');
+    expect(m.html).not.toMatch(/€/);
+    expect(bouwVrijdagMail(INST, WEEK, [], 'x').html).toContain('staat alles al bij');
   });
 });
 

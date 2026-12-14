@@ -103,6 +103,10 @@
     {
       "path": "/api/cron/afspraak-resultaten",
       "schedule": "0 18,19 * * 1,2"
+    },
+    {
+      "path": "/api/cron/afspraak-resultaten?moment=vrijdag",
+      "schedule": "0 14,15 * * 5"
     }
   ]
 }

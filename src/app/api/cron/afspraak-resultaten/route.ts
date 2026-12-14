@@ -11,6 +11,10 @@ import {
   AFSPRAAK_AFGEROND_ACTIE,
   AFSPRAAK_HERINNERING_MAIL,
   AFSPRAAK_OVERZICHT_MAIL,
+  AFSPRAAK_VRIJDAG_MAIL,
+  bouwVrijdagMail,
+  dezeWeek,
+  isVrijdagMoment,
   bepaalActie,
   bouwAfspraakFactuur,
   bouwHerinneringMail,
@@ -27,8 +31,8 @@ import {
 import { laadAfspraakInstelling, laadAfspraken } from '@/lib/afspraakResultatenServer';
 
 /**
- * Afspraakresultaten (src/lib/afspraakResultaten.ts). Draait maandag en
- * dinsdag om 18:00 en 19:00 UTC; alleen de run die in Nederland om 20:00 valt
+ * Afspraakresultaten (src/lib/afspraakResultaten.ts). Draait vrijdag om
+ * 14:00 en 15:00 UTC (vooraankondiging om 16:00 NL) en maandag en dinsdag om 18:00 en 19:00 UTC; alleen de run die in Nederland om 20:00 valt
  * doet iets (zo klopt het in zomer- en wintertijd).
  *  - maandag: alles van vorige week ingevuld → overzicht + conceptfactuur,
  *    anders een herinnering;
@@ -108,6 +112,18 @@ export async function GET(request: NextRequest) {
   const portaalUrl = `${EMAIL_BASE_URL}/portal?afspraken=1`;
 
   const sp = request.nextUrl.searchParams;
+
+  /* Vrijdag: vooraankondiging over de lopende week, met de deadline maandag 20:00. */
+  const lopend = dezeWeek(nu);
+  const openLopend = rijen.filter(r => nogInTeVullen(r, lopend.tot)).sort((a, b) => (a.afspraak_op ?? '9999').localeCompare(b.afspraak_op ?? '9999') || a.naam.localeCompare(b.naam, 'nl'));
+  if (sp.get('proef') === '1' && sp.get('actie') === 'vrijdag') {
+    return NextResponse.json({ week: lopend, open: openLopend.length, vrijdag: bouwVrijdagMail(inst, lopend, openLopend, portaalUrl) });
+  }
+  if (sp.get('proef') !== '1' && isVrijdagMoment(nu, inst.start_week)) {
+    const verstuurd = await stuur(supabase, AFSPRAAK_VRIJDAG_MAIL, inst.herinnering_ontvangers, lopend, bouwVrijdagMail(inst, lopend, openLopend, portaalUrl), { open: openLopend.length });
+    return NextResponse.json({ ok: true, week: lopend, actie: 'vrijdag', open: openLopend.length, verstuurd });
+  }
+
   if (sp.get('proef') === '1') {
     const gevraagd = sp.get('actie');
     const actie: Actie = gevraagd === 'herinnering' || gevraagd === 'afronden' ? gevraagd : bepaalActie(nu, { afgerond, open: open.length, startWeek: inst.start_week, week });

@@ -24,6 +24,9 @@
 export const AFSPRAAK_RESULTATEN_SLEUTEL = 'afspraak_resultaten';
 export const AFSPRAAK_OVERZICHT_MAIL = 'afspraak_resultaten_overzicht';
 export const AFSPRAAK_HERINNERING_MAIL = 'afspraak_resultaten_herinnering';
+export const AFSPRAAK_VRIJDAG_MAIL = 'afspraak_resultaten_vrijdag';
+/** Uur (Nederlandse tijd) van de vooraankondiging op vrijdag. */
+export const VRIJDAG_UUR = 16;
 export const AFSPRAAK_AFGEROND_ACTIE = 'afspraak_resultaten_afgerond';
 
 export const RESULTATEN = ['doorgegaan', 'geannuleerd', 'verplaatst'] as const;
@@ -148,6 +151,19 @@ export function vorigeWeek(nu: Date = new Date()): Week {
   const { datum, weekdag } = nlMoment(nu);
   const dezeMaandag = plusDagen(datum, -(weekdag - 1));
   return { van: plusDagen(dezeMaandag, -7), tot: plusDagen(dezeMaandag, -1) };
+}
+
+/** De lopende kalenderweek (maandag t/m zondag). */
+export function dezeWeek(nu: Date = new Date()): Week {
+  const { datum, weekdag } = nlMoment(nu);
+  const maandag = plusDagen(datum, -(weekdag - 1));
+  return { van: maandag, tot: plusDagen(maandag, 6) };
+}
+
+/** Vrijdag om VRIJDAG_UUR: de vooraankondiging over de lopende week (vanaf de startweek). */
+export function isVrijdagMoment(nu: Date, startWeek: string): boolean {
+  const { weekdag, uur } = nlMoment(nu);
+  return weekdag === 5 && uur === VRIJDAG_UUR && dezeWeek(nu).van >= startWeek;
 }
 
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
@@ -342,6 +358,28 @@ export function bouwOverzichtMail(inst: AfspraakResultatenInstelling, w: Week, o
     ${tabel(o.week, w)}
     ${nagekomen}
     ${openTekst}
+    ${GROET}`;
+  return { onderwerp, html };
+}
+
+/**
+ * Vooraankondiging op vrijdag: werk de afspraken van deze week bij, uiterlijk
+ * maandag 20:00. De lijst toont wat nu nog open staat (ook afspraken in het weekend).
+ */
+export function bouwVrijdagMail(inst: AfspraakResultatenInstelling, w: Week, open: AfspraakRij[], portaalUrl: string): { onderwerp: string; html: string } {
+  const label = weekLabel(w);
+  const onderwerp = `Afspraakresultaten ${label} bijwerken vóór maandag 20:00`;
+  const lijst = open.length > 0
+    ? `<p style="margin:12px 0 0;font-size:14px;color:#334155;line-height:1.6">Van deze ${open.length === 1 ? 'afspraak' : `${open.length} afspraken`} staat het resultaat nog open:</p>${tabel(open, w)}`
+    : '<p style="margin:12px 0 0;font-size:14px;color:#334155;line-height:1.6">Op dit moment staat alles al bij. Komen er dit weekend nog afspraken bij, vergeet die dan niet.</p>';
+  const html = `
+    <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#0f172a">Beste allemaal,</p>
+    <p style="margin:0;font-size:14px;color:#334155;line-height:1.6">
+      Maandag om 20:00 maken we het overzicht op van de afspraken voor ${esc(inst.klant_naam)} in de week van ${esc(label)}.
+      Willen jullie vóór die tijd per afspraak bijwerken of hij is <strong>doorgegaan</strong>, <strong>geannuleerd</strong> of <strong>verplaatst</strong>? Dat kan bij de lead in het WarmeLeads-portaal.
+    </p>
+    ${lijst}
+    <p style="margin:16px 0"><a href="${esc(portaalUrl)}" style="display:inline-block;background-color:#4f46e5;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:8px">Resultaten bijwerken</a></p>
     ${GROET}`;
   return { onderwerp, html };
 }
