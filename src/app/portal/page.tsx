@@ -93,6 +93,9 @@ import {
   type Pogingen,
 } from '@/lib/reclamatieSituaties';
 import { ReclamatieUitkomst } from './_components/ReclamatieUitkomst';
+import { useAfspraakResultaten } from './_afspraakresultaten/context';
+import { AfspraakResultatenKaart } from './_afspraakresultaten/AfspraakLijst';
+import ResultaatBediening from './_afspraakresultaten/ResultaatBediening';
 
 function WhatsAppIcon({ className }: { className?: string }) {
   return (
@@ -388,6 +391,13 @@ export default function PortalPage() {
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [schedulePromptLead, setSchedulePromptLead] = useState<Lead | null>(null);
   const terugbel = useTerugbellen();
+  const afspraakResultaten = useAfspraakResultaten();
+  /* Bij een afspraakpartner (afspraakresultaten aan) vragen we de afspraakdatum in plaats van de agenda. */
+  const { doetMee: afspraakDoetMee, vraagDatum: vraagAfspraakDatum } = afspraakResultaten;
+  const naAfspraak = useCallback((l: Lead) => {
+    if (afspraakDoetMee(l.branch)) vraagAfspraakDatum({ lead_id: l.id, naam: l.naam_klant, branch: l.branch });
+    else setSchedulePromptLead(l);
+  }, [afspraakDoetMee, vraagAfspraakDatum]);
   const [geenGehoorLead, setGeenGehoorLead] = useState<Lead | null>(null);
   const [belronde, setBelronde] = useState<BelrondeSoort | null>(null);
   /* Zonder de terugbelfunctie staat de status niet in de keuzelijsten. */
@@ -866,7 +876,7 @@ export default function PortalPage() {
       setGeenGehoorLead(newStatus === 'geen_gehoor' && terugbel.aan ? lead : null);
       if (newStatus === 'afspraak') {
         const updated = { ...lead, status: newStatus };
-        setSchedulePromptLead(updated);
+        naAfspraak(updated);
       }
     } catch (err) {
       setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, status: oldStatus } : l));
@@ -886,12 +896,12 @@ export default function PortalPage() {
       void fetchStats(true);
       if (status === 'afspraak') {
         const lead = leads.find((l) => l.id === lead_id);
-        if (lead) setSchedulePromptLead({ ...lead, status });
+        if (lead) naAfspraak({ ...lead, status });
       }
     };
     window.addEventListener(LEAD_STATUS_EVENT, onStatus);
     return () => window.removeEventListener(LEAD_STATUS_EVENT, onStatus);
-  }, [leads, fetchStats]);
+  }, [leads, fetchStats, naAfspraak]);
 
   /* Een lead openen vanuit de pop-up of de terugbellijst. */
   const openLeadVanMoment = useCallback(async (m: { lead_id: string; naam: string; telefoon: string | null }) => {
@@ -2084,6 +2094,8 @@ export default function PortalPage() {
 
       <TerugbelLijst onOpen={(m) => void openLeadVanMoment(m)} />
 
+      {!showDemoPortal && <AfspraakResultatenKaart />}
+
       {/* Belronde: alle nieuwe leads achter elkaar afbellen. */}
       {!showDemoPortal && canEditStatus && ((stats.statusBreakdown?.nieuw ?? 0) > 0 || (stats.statusBreakdown?.geen_gehoor ?? 0) > 0) && (
         <div className="flex flex-col gap-2 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white p-3 sm:flex-row sm:items-center sm:justify-between sm:p-3.5">
@@ -2681,7 +2693,7 @@ export default function PortalPage() {
             setBelronde(null);
             if (gewijzigd) { void fetchLeads(); void fetchStats(true); }
           }}
-          onAfspraak={(l) => setSchedulePromptLead(l as unknown as Lead)}
+          onAfspraak={(l) => naAfspraak(l as unknown as Lead)}
           onOpenLead={(l) => {
             setBelronde(null);
             void fetchLeads();
@@ -2786,6 +2798,9 @@ function LeadDetailPanel({
 
   const terugbel = useTerugbellen();
   const terugbelMoment = terugbel.momenten.find((m) => m.lead_id === lead.id) ?? null;
+  const afspraakResultaten = useAfspraakResultaten();
+  const afspraakRij = afspraakResultaten.perLead.get(lead.id);
+  const toonAfspraak = afspraakResultaten.doetMee(lead.branch) && (lead.status === 'afspraak' || Boolean(afspraakRij));
 
   const requestClose = () => {
     if (notesDirty) {
@@ -2959,6 +2974,15 @@ function LeadDetailPanel({
                 </div>
               )}
             </div>
+
+            {toonAfspraak && (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">Afspraak{afspraakResultaten.klant ? ` voor ${afspraakResultaten.klant}` : ''}</label>
+                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                  <ResultaatBediening leadId={lead.id} rij={afspraakRij} />
+                </div>
+              </div>
+            )}
 
             {canAssign && onAssign && (
               <div>

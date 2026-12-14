@@ -27,6 +27,7 @@ import { PERMISSIONS } from '@/lib/portalPermissions';
 import { UsersIcon, FlagIcon } from '@heroicons/react/24/outline';
 import { ToastProvider, AnnouncementBar } from './_ui';
 import { TerugbelProvider } from './_terugbellen/context';
+import { AfspraakResultatenProvider } from './_afspraakresultaten/context';
 
 /**
  * Self-healing loading-screen voor het portal.
@@ -1071,9 +1072,11 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
           </div>
           {!isAdminView && <InstallBanner />}
           <TerugbelProvider alleenKijken={isAdminView}>
-            <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-              {children}
-            </main>
+            <AfspraakResultatenProvider>
+              <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+                {children}
+              </main>
+            </AfspraakResultatenProvider>
           </TerugbelProvider>
           <PortalFooter />
         </div>
