@@ -47,7 +47,7 @@ export type OutboundWebhookSettings = {
   /**
    * Gefaseerd nasturen van leads die er al waren vóór de koppeling aanging.
    * Toewijzingen van vóór `tot` gaan niet via de herhaalronde maar elke
-   * ochtend per `per_dag` (oudste eerst) via /api/cron/webhook-nasturen.
+   * dag `per_dag`, verspreid over de dag (oudste eerst) via /api/cron/webhook-nasturen.
    * Zie src/lib/integrations/outboundWebhook/nasturen.ts.
    */
   nasturen?: WebhookNasturen;
@@ -57,8 +57,10 @@ export type WebhookNasturen = {
   per_dag: number;
   /** ISO-tijdstip: wat vóór dit moment werd toegewezen, is achterstand. */
   tot: string;
-  /** Nederlandse datum (YYYY-MM-DD) van de laatste ronde; hooguit één per dag. */
+  /** Nederlandse datum (YYYY-MM-DD) waar vandaag_verstuurd bij hoort. */
   laatste_dag?: string | null;
+  /** Hoeveel er op laatste_dag al zijn verstuurd. */
+  vandaag_verstuurd?: number;
   /** Wanneer alles was nagestuurd. */
   klaar_op?: string | null;
 };

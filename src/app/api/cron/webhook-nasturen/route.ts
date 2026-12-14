@@ -5,14 +5,15 @@ import { logAudit } from '@/lib/audit';
 import { nlMoment } from '@/lib/afspraakResultaten';
 import { getOutboundWebhookConfig, isBranchAllowed, isOutboundWebhookSyncReady } from '@/lib/integrations/outboundWebhook/integrationRepo';
 import { syncAssignmentToOutboundWebhook } from '@/lib/integrations/outboundWebhook/syncAssignment';
-import { lopendNasturen, rondeVandaag } from '@/lib/integrations/outboundWebhook/nasturen';
+import { lopendNasturen, portieNu, vandaagVerstuurd } from '@/lib/integrations/outboundWebhook/nasturen';
 import { OUTBOUND_WEBHOOK_PROVIDER, type OutboundWebhookSettings } from '@/lib/integrations/outboundWebhook/types';
 
 /**
- * Elke ochtend: per webhookkoppeling met een lopende nasturen-instelling de
- * volgende `per_dag` leads uit de achterstand doorsturen, oudste eerst (zie
- * src/lib/integrations/outboundWebhook/nasturen.ts). Hooguit één ronde per
- * dag; als alles is verstuurd, wordt de instelling afgesloten.
+ * Elk uur: per webhookkoppeling met een lopende nasturen-instelling een
+ * portie uit de achterstand doorsturen, oudste eerst, zodat er per dag
+ * `per_dag` gelijkmatig verspreid tussen 09:00 en 20:00 doorgaan (zie
+ * src/lib/integrations/outboundWebhook/nasturen.ts). Als alles is verstuurd,
+ * wordt de instelling afgesloten.
  */
 export const maxDuration = 300;
 
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
   if (cronError) return cronError;
 
   const supabase = createServerClient();
-  const vandaag = nlMoment(new Date()).datum;
+  const { datum: vandaag, uur } = nlMoment(new Date());
   const { data: koppelingen, error } = await supabase
     .from('customer_integrations')
     .select('customer_id, settings')
@@ -37,7 +38,8 @@ export async function GET(request: NextRequest) {
   for (const k of koppelingen ?? []) {
     const settings = (k.settings ?? {}) as OutboundWebhookSettings;
     const n = lopendNasturen(settings);
-    if (!n || !rondeVandaag(n, vandaag)) continue;
+    const portie = n ? portieNu(n, vandaag, uur) : 0;
+    if (!n || portie === 0) continue;
     const config = await getOutboundWebhookConfig(supabase, k.customer_id as string);
     if (!isOutboundWebhookSyncReady(config)) continue;
 
@@ -67,7 +69,7 @@ export async function GET(request: NextRequest) {
     }
     /* Ook mislukte of hangende pogingen tellen als "aan de beurt geweest": die pakt de herhaalronde op. */
     const open = kandidaten.filter(r => !verstuurd.has(r.id));
-    const nu = open.slice(0, n.per_dag);
+    const nu = open.slice(0, portie);
 
     let gelukt = 0;
     for (const r of nu) {
@@ -81,7 +83,7 @@ export async function GET(request: NextRequest) {
     }
 
     const over = open.length - nu.length;
-    const nieuw = { ...n, laatste_dag: vandaag, ...(over === 0 ? { klaar_op: new Date().toISOString() } : {}) };
+    const nieuw = { ...n, laatste_dag: vandaag, vandaag_verstuurd: vandaagVerstuurd(n, vandaag) + nu.length, ...(over === 0 ? { klaar_op: new Date().toISOString() } : {}) };
     await supabase
       .from('customer_integrations')
       .update({ settings: { ...settings, nasturen: nieuw }, updated_at: new Date().toISOString() })
@@ -92,7 +94,7 @@ export async function GET(request: NextRequest) {
       action: 'webhook_nasturen',
       entityType: 'customer',
       entityId: k.customer_id as string,
-      details: { dag: vandaag, geprobeerd: nu.length, gelukt, nog_over: over },
+      details: { dag: vandaag, uur, geprobeerd: nu.length, gelukt, nog_over: over },
     });
     resultaat.push({ customer_id: k.customer_id, geprobeerd: nu.length, gelukt, nog_over: over });
   }

@@ -110,7 +110,7 @@
     },
     {
       "path": "/api/cron/webhook-nasturen",
-      "schedule": "0 8 * * *"
+      "schedule": "0 * * * *"
     }
   ]
 }
