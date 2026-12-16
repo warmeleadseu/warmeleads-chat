@@ -39,11 +39,17 @@ export function heeftOokInteresse(antwoord: string | null | undefined): boolean 
   return true;
 }
 
-/** Trefwoorden per branche om uit een vrij antwoord een voorstel te maken. */
+/**
+ * Trefwoorden per branche om uit het antwoord een branche te maken.
+ * Antwoordopties in het thuisbatterijformulier (dec 2026): Alleen
+ * thuisbatterij, Zonnepanelen, Airconditioning, Warmtepomp, Isolatie,
+ * Kozijnen, Laadpaal, (Groot)zakelijke batterij.
+ */
 const TREFWOORDEN: Record<string, string[]> = {
   warmtepomp: ['warmtepomp', 'warmte_pomp', 'hybride'],
   zonnepanelen: ['zonnepaneel', 'zonnepanelen', 'zon_op', 'pv'],
-  thuisbatterij: ['thuisbatterij', 'batterij', 'accu'],
+  zakelijke_batterij: ['groot_zakelijke', 'grootzakelijke', 'zakelijke_batterij', 'zakelijke_accu', 'bedrijfsbatterij'],
+  thuisbatterij: ['thuisbatterij', 'thuis_batterij', 'thuisaccu'],
   airco: ['airco', 'airconditioning', 'koelen'],
   laadpaal: ['laadpaal', 'laadpalen', 'laden'],
   isolatie: ['isolatie', 'isoleren', 'spouw', 'vloerisolatie', 'dakisolatie'],
