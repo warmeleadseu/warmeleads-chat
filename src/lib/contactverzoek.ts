@@ -113,7 +113,7 @@ export function isMobielNummer(nummer: string | null): boolean {
 export function whatsappTekst(o: { voornaam?: string | null; am: string; bedrijf?: string | null; link: string }): string {
   const aanhef = o.voornaam ? `Goedendag ${o.voornaam}` : 'Goedendag';
   const over = o.bedrijf ? ` over klantaanvragen voor ${o.bedrijf}` : ' over klantaanvragen via WarmeLeads';
-  return `${aanhef}, met ${o.am} van WarmeLeads. Ik heb u een paar keer geprobeerd te bellen${over}, maar kreeg steeds uw voicemail. `
+  return `${aanhef}, ${o.am} van WarmeLeads. Ik heb u een paar keer geprobeerd te bellen${over}, maar kreeg steeds uw voicemail. `
     + `Wanneer komt het u het beste uit om even kort te bellen? U kunt hier ook zelf een terugbelmoment kiezen: ${o.link}`;
 }
 

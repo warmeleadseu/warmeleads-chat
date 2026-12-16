@@ -85,10 +85,10 @@ describe('WhatsApp na 3× voicemail', () => {
   it('bericht met naam, bedrijf en link; link is gecodeerd', async () => {
     const { whatsappTekst, whatsappLink } = await import('../contactverzoek');
     const t = whatsappTekst({ voornaam: 'Piet', am: 'Don', bedrijf: 'Zon & Co', link: 'https://warmeleads.eu/contact/x?t=y' });
-    expect(t).toContain('Goedendag Piet, met Don van WarmeLeads');
+    expect(t).toContain('Goedendag Piet, Don van WarmeLeads');
     expect(t).toContain('voor Zon & Co');
     expect(t.endsWith('https://warmeleads.eu/contact/x?t=y')).toBe(true);
-    expect(whatsappTekst({ am: 'Don', link: 'L' })).toMatch(/^Goedendag, met Don/);
+    expect(whatsappTekst({ am: 'Don', link: 'L' })).toMatch(/^Goedendag, Don van WarmeLeads\./);
     expect(whatsappLink('31612345678', 'a & b')).toBe('https://wa.me/31612345678?text=a%20%26%20b');
   });
 });
