@@ -7,8 +7,9 @@ import { adminFetch } from '@/lib/adminAuth';
 /**
  * Leads die in het formulier aangaven ook interesse te hebben in andere
  * producten. Dit antwoord is alleen voor ons (niet in het portaal of de
- * koppelingen). Met "Aanbieden als …" komt er een nieuwe lead in die branche
- * die via de gewone verdeling bij een klant terechtkomt.
+ * koppelingen). Noemt het antwoord een andere branche, dan maakt het systeem
+ * daar automatisch een lead van die gewoon verdeeld wordt; met "Aanbieden
+ * als …" kan dat ook met de hand, voor een andere branche.
  */
 
 type Aangeboden = { branch: string; op: string; nieuwe_lead_id: string | null; klanten: string[] };
@@ -57,8 +58,8 @@ export default function OokInteressePage() {
           </h1>
           <p className="mt-0.5 max-w-2xl text-sm text-slate-500">
             Leads die in het formulier aangaven ook interesse te hebben in andere producten. Dit antwoord ziet alleen WarmeLeads;
-            klanten krijgen het niet. Bied een lead aan in een andere branche, dan maakt het systeem daar een nieuwe lead van die
-            gewoon verdeeld wordt.
+            klanten krijgen het niet. Noemt het antwoord een andere branche (bijvoorbeeld warmtepomp), dan zet het systeem de lead
+            automatisch ook in die branche en verdeelt hem daar. Voor een branche die niet genoemd wordt, kun je hem hier met de hand aanbieden.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -135,7 +136,7 @@ function LeadKaart({ rij, branches, naam, onGedaan }: { rij: Rij; branches: Bran
         <ul className="mt-2 space-y-0.5 text-xs text-emerald-700">
           {rij.aangeboden.map(a => (
             <li key={a.branch}>
-              ✓ Aangeboden als {naam(a.branch)} op {datum(a.op)}{a.klanten.length ? `, geleverd aan ${a.klanten.join(', ')}` : ', nog niet geleverd'}
+              ✓ Ook als lead gezet in {naam(a.branch)} op {datum(a.op)}{a.klanten.length ? `, geleverd aan ${a.klanten.join(', ')}` : ', nog niet geleverd'}
             </li>
           ))}
         </ul>

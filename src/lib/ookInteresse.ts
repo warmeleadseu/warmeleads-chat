@@ -4,14 +4,12 @@
  * tabel (lead_ook_interesse, migratie 213) en nooit in custom_fields, zodat
  * het niet in het portaal, de koppelingen of de samenvatting belandt.
  *
- * Met de hand kan een beheerder zo'n lead daarna ook als lead in een andere
- * branche aanbieden (lead_kruisverkoop): een nieuwe lead met dezelfde
- * contactgegevens die de gewone verdeling in gaat.
+ * Noemt het antwoord een andere branche (bv. warmtepomp), dan maakt de
+ * webhook automatisch een lead in die branche (lead_kruisverkoop): een nieuwe
+ * lead met dezelfde contactgegevens die de gewone verdeling in gaat. Met de
+ * hand kan dat ook, voor een branche die het antwoord niet noemt.
  */
 import { veldSleutel } from './webhookVelden';
-
-/** Bron van een lead die uit kruisverkoop ontstaat. */
-export const KRUISVERKOOP_BRON = 'kruisverkoop';
 
 /** Naam waaraan Zapier de vraag koppelt; varianten met extra tekst tellen ook. */
 export const OOK_INTERESSE_SLEUTEL = 'ook_interesse';
@@ -85,7 +83,10 @@ export function kruisverkoopLead(bron: Record<string, unknown>, branch: string, 
     branch,
     wervingsdatum: vandaag,
     status: 'nieuw',
-    bron: KRUISVERKOOP_BRON,
+    /* Zelfde bron als de oorspronkelijke lead: klanten zien de bron in hun
+       export, en mogen niet zien dat hij uit een ander formulier komt. Wat
+       kruisverkoop is, staat in lead_kruisverkoop. */
+    bron: bron.bron ?? 'zapier',
     notities: '',
     custom_fields: {},
   };

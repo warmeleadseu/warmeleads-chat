@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { veldenUitWebhook, veldSleutel } from '@/lib/webhookVelden';
 import { OOK_INTERESSE_SLEUTEL, ookInteresseUitBody } from '@/lib/ookInteresse';
+import { verwerkOokInteresse } from '@/lib/kruisverkoopServer';
 import { createServerClient } from '@/lib/supabase';
 import { enrichLeadAddress, isValidPlace } from '@/lib/pdok';
 import { distributeLead } from '@/lib/distribution';
@@ -38,6 +39,14 @@ async function bewaarOokInteresse(supabase: ReturnType<typeof createServerClient
     .from('lead_ook_interesse')
     .upsert({ lead_id: leadId, antwoord }, { onConflict: 'lead_id', ignoreDuplicates: !overschrijf });
   if (error) console.error('[webhook/leads] ook_interesse niet bewaard', leadId, error.message);
+}
+
+async function kruisverkoop(supabase: ReturnType<typeof createServerClient>, leadId: string, antwoord: string) {
+  try {
+    await verwerkOokInteresse(supabase, leadId, antwoord);
+  } catch (e) {
+    console.error('[webhook/leads] kruisverkoop mislukt', leadId, e);
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -250,11 +259,14 @@ export async function POST(request: NextRequest) {
         .limit(1);
       if (existing && existing.length > 0) {
         const dup = existing[0];
-        if (ookInteresse) await bewaarOokInteresse(supabase, dup.id, ookInteresse, false);
         if (dup.lat && dup.lng) {
           try {
             await distributeLead({ id: dup.id, branch: dup.branch, lat: dup.lat, lng: dup.lng });
           } catch { /* distribution failure should not block webhook */ }
+        }
+        if (ookInteresse) {
+          await bewaarOokInteresse(supabase, dup.id, ookInteresse, false);
+          await kruisverkoop(supabase, dup.id, ookInteresse);
         }
         // Dedup-pad: nieuwe Lead-CAPI event is overbodig; oorspronkelijke lead is al verstuurd.
         return NextResponse.json({ success: true, lead_id: dup.id, deduplicated: true });
@@ -304,6 +316,10 @@ export async function POST(request: NextRequest) {
         await distributeLead({ id: data.id, branch: data.branch, lat: data.lat, lng: data.lng });
       } catch { /* distribution failure should not block webhook */ }
     }
+
+    /* Pas na de eigen verdeling: interesse in een andere branche wordt daar
+       een eigen lead, die ook verdeeld wordt. */
+    if (ookInteresse) await kruisverkoop(supabase, data.id, ookInteresse);
 
     fireLeadCapi(data.id);
 

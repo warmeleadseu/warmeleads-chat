@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase';
 import { verifyAdmin, unauthorized, forbidden } from '@/lib/adminAuth';
-import { logAudit } from '@/lib/audit';
-import { distributeLead } from '@/lib/distribution';
-import { calculateQualityScore } from '@/lib/leadQuality';
-import { heeftOokInteresse, kruisverkoopLead, voorgesteldeBranches } from '@/lib/ookInteresse';
+import { heeftOokInteresse, voorgesteldeBranches } from '@/lib/ookInteresse';
+import { branchesVoorAanbod, klantNamen, maakKruisverkoopLead } from '@/lib/kruisverkoopServer';
 
 /**
  * Leads die in het formulier aangaven ook interesse te hebben in andere
@@ -13,11 +11,11 @@ import { heeftOokInteresse, kruisverkoopLead, voorgesteldeBranches } from '@/lib
  *
  * GET  ?dagen=60 | ?lead_id=…   lijst (of één lead) met antwoord, voorstel en wat al is aangeboden
  * POST { lead_id, branch }      nieuwe lead in die branche, die de gewone verdeling in gaat
+ *                              (de webhook doet dit al automatisch voor de genoemde branches)
  *
  * Alleen superadmin en admin: accountmanagers zien leads alleen via hun eigen klanten.
  */
 
-type Supa = ReturnType<typeof createServerClient>;
 type LeadRij = {
   id: string; naam_klant: string | null; plaatsnaam: string | null; provincie: string | null; branch: string;
   created_at: string; toestemming_ingetrokken_op: string | null; assigned_customer_ids: string[] | null;
@@ -26,19 +24,6 @@ type InteresseRij = { lead_id: string; antwoord: string; created_at: string; lea
 type KruisRij = { bron_lead_id: string; nieuwe_lead_id: string | null; branch: string; created_at: string };
 
 const LEAD_VELDEN = 'id, naam_klant, plaatsnaam, provincie, branch, created_at, toestemming_ingetrokken_op, assigned_customer_ids';
-
-async function branchesVoorAanbod(supabase: Supa): Promise<{ slug: string; name: string }[]> {
-  const { data } = await supabase.from('branches').select('slug, name, is_partner_branch, is_active').eq('is_active', true).order('name');
-  return (data ?? [])
-    .filter(b => b.is_partner_branch !== true && !['bulk', 'onderzoeksbatch', 'niche_research'].includes(String(b.slug)))
-    .map(b => ({ slug: String(b.slug), name: String(b.name) }));
-}
-
-async function klantNamen(supabase: Supa, ids: string[]): Promise<Map<string, string>> {
-  if (!ids.length) return new Map();
-  const { data } = await supabase.from('customers').select('id, name').in('id', [...new Set(ids)]);
-  return new Map((data ?? []).map(c => [String(c.id), String(c.name)]));
-}
 
 function magHet(role: string) {
   return role === 'superadmin' || role === 'admin';
@@ -113,53 +98,7 @@ export async function POST(request: NextRequest) {
   if (!leadId || !branch) return NextResponse.json({ error: 'lead_id en branch zijn verplicht' }, { status: 400 });
 
   const supabase = createServerClient();
-  const branches = await branchesVoorAanbod(supabase);
-  if (!branches.some(b => b.slug === branch)) return NextResponse.json({ error: 'Onbekende branche' }, { status: 400 });
-
-  const { data: bron } = await supabase.from('leads').select('*').eq('id', leadId).maybeSingle();
-  if (!bron) return NextResponse.json({ error: 'Lead niet gevonden' }, { status: 404 });
-  if (bron.branch === branch) return NextResponse.json({ error: 'De lead staat al in deze branche' }, { status: 400 });
-  if (bron.toestemming_ingetrokken_op) return NextResponse.json({ error: 'Deze persoon heeft de toestemming ingetrokken; niet meer delen' }, { status: 400 });
-
-  const { data: eerder } = await supabase.from('lead_kruisverkoop').select('nieuwe_lead_id').eq('bron_lead_id', leadId).eq('branch', branch).maybeSingle();
-  if (eerder) return NextResponse.json({ error: 'Deze lead is al in deze branche aangeboden' }, { status: 409 });
-
-  /* Zelfde e-mail al als lead in die branche (laatste 30 dagen)? Dan niet nog een. */
-  if (bron.email) {
-    const { data: dubbel } = await supabase.from('leads').select('id').eq('email', bron.email).eq('branch', branch)
-      .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString()).limit(1);
-    if (dubbel?.length) return NextResponse.json({ error: 'Deze persoon staat de afgelopen 30 dagen al als lead in die branche' }, { status: 409 });
-  }
-
-  const vandaag = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date());
-  const nieuw = kruisverkoopLead(bron as Record<string, unknown>, branch, vandaag);
-  const quality_score = calculateQualityScore(nieuw as Parameters<typeof calculateQualityScore>[0]);
-  const { data: lead, error } = await supabase.from('leads').insert({ ...nieuw, quality_score }).select('id, branch, lat, lng').single();
-  if (error || !lead) return NextResponse.json({ error: 'Lead aanmaken mislukt' }, { status: 500 });
-
-  const { error: kErr } = await supabase.from('lead_kruisverkoop').insert({ bron_lead_id: leadId, nieuwe_lead_id: lead.id, branch, aangemaakt_door: admin.id });
-  if (kErr) {
-    /* Tegelijk aangeklikt: de andere was eerder. Deze lead weer weg. */
-    await supabase.from('leads').delete().eq('id', lead.id);
-    return NextResponse.json({ error: 'Deze lead is al in deze branche aangeboden' }, { status: 409 });
-  }
-
-  let klanten: string[] = [];
-  let gepland = false;
-  if (lead.lat && lead.lng) {
-    try {
-      const r = await distributeLead({ id: lead.id, branch: lead.branch, lat: lead.lat, lng: lead.lng });
-      const namen = await klantNamen(supabase, [...r.assignments.map(a => a.customer_id), ...(r.gepland ? [r.gepland.customer_id] : [])]);
-      klanten = [...namen.values()];
-      gepland = !!r.gepland;
-    } catch (e) {
-      console.error('[ook-interesse] verdelen mislukt', lead.id, e);
-    }
-  }
-
-  await logAudit({
-    adminId: admin.id, adminName: admin.name, action: 'lead_kruisverkoop', entityType: 'lead', entityId: lead.id,
-    details: { bron_lead_id: leadId, van_branch: bron.branch, naar_branch: branch, klanten, gepland },
-  });
-  return NextResponse.json({ ok: true, nieuwe_lead_id: lead.id, klanten, gepland, zonder_locatie: !(lead.lat && lead.lng) });
+  const r = await maakKruisverkoopLead(supabase, { bronLeadId: leadId, branch, door: { id: admin.id, name: admin.name } });
+  if (!r.ok) return NextResponse.json({ error: r.fout }, { status: r.status });
+  return NextResponse.json(r);
 }

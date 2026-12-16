@@ -24,8 +24,8 @@ describe('ook interesse uit het formulier', () => {
     expect(voorgesteldeBranches('kozijnen', 'thuisbatterij', BESTAAND)).toEqual([]);
   });
   it('kruisverkoop-lead neemt alleen contact en adres over', () => {
-    const l = kruisverkoopLead({ naam_klant: 'Piet', email: 'p@x.nl', lat: 52, lng: 5, custom_fields: { termijn: 'zsm' }, meta_campaign_id: '1', notities: 'x' }, 'warmtepomp', '2026-12-16');
-    expect(l).toMatchObject({ naam_klant: 'Piet', email: 'p@x.nl', lat: 52, lng: 5, branch: 'warmtepomp', bron: 'kruisverkoop', custom_fields: {}, notities: '', wervingsdatum: '2026-12-16' });
+    const l = kruisverkoopLead({ bron: 'zapier', naam_klant: 'Piet', email: 'p@x.nl', lat: 52, lng: 5, custom_fields: { termijn: 'zsm' }, meta_campaign_id: '1', notities: 'x' }, 'warmtepomp', '2026-12-16');
+    expect(l).toMatchObject({ naam_klant: 'Piet', email: 'p@x.nl', lat: 52, lng: 5, branch: 'warmtepomp', bron: 'zapier', custom_fields: {}, notities: '', wervingsdatum: '2026-12-16' });
     expect(l).not.toHaveProperty('meta_campaign_id');
   });
 });
