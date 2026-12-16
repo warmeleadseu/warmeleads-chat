@@ -82,6 +82,7 @@ const NAV: NavItem[] = [
   { label: 'Leads CRM', href: '/admin/leads', icon: ChartBarSquareIcon, roles: ['superadmin', 'admin', 'accountmanager'] },
   { label: 'Reclamaties', href: '/admin/reclamaties', icon: FlagIcon, badge: true, roles: ['superadmin', 'admin', 'accountmanager'] },
   { label: 'Restleads', href: '/admin/restleads', icon: InboxStackIcon, roles: ['superadmin', 'admin'] },
+  { label: 'Ook interesse', href: '/admin/ook-interesse', icon: SparklesIcon, roles: ['superadmin', 'admin'] },
   { label: 'Verdeling', href: '/admin/verdeling', icon: ArrowsRightLeftIcon, roles: ['superadmin'] },
   { label: 'Importeren', href: '/admin/import', icon: DocumentArrowUpIcon, roles: ['superadmin'] },
   { label: 'Klanten', href: '/admin/customers', icon: BuildingOfficeIcon, roles: ['superadmin', 'admin', 'accountmanager'] },

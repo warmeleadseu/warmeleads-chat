@@ -2593,6 +2593,7 @@ function LeadFormPanel({
           {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">{error}</div>}
 
           {isEdit && lead && <ToestemmingBlok lead={lead} />}
+          {isEdit && lead && <OokInteresseLabel leadId={lead.id} />}
           {isEdit && <UitdeelGeschiedenis lead={lead} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -2950,6 +2951,35 @@ function UitdeelGeschiedenis({ lead }: { lead: Lead | null }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/**
+ * "Ook interesse in andere producten" uit het formulier: alleen voor ons
+ * (staat niet bij de lead zelf, zie src/lib/ookInteresse.ts). Accountmanagers
+ * krijgen 403 en zien niets.
+ */
+function OokInteresseLabel({ leadId }: { leadId: string }) {
+  const [rij, setRij] = useState<{ antwoord: string; interesse: boolean; aangeboden: { branch: string }[] } | null>(null);
+  useEffect(() => {
+    let weg = false;
+    void (async () => {
+      try {
+        const res = await adminFetch(`/api/admin/ook-interesse?lead_id=${leadId}`);
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!weg) setRij(d.leads?.[0] ?? null);
+      } catch { /* geen label */ }
+    })();
+    return () => { weg = true; };
+  }, [leadId]);
+  if (!rij) return null;
+  return (
+    <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
+      <strong>Ook interesse (alleen intern):</strong> {rij.antwoord}
+      {rij.aangeboden.length > 0 && <span className="text-emerald-700"> · al aangeboden als {rij.aangeboden.map(a => a.branch).join(', ')}</span>}
+      {rij.interesse && <> · <a href="/admin/ook-interesse" className="font-semibold underline">Aanbieden</a></>}
     </div>
   );
 }

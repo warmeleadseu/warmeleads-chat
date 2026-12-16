@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { veldenUitWebhook } from '@/lib/webhookVelden';
+import { veldenUitWebhook, veldSleutel } from '@/lib/webhookVelden';
+import { OOK_INTERESSE_SLEUTEL, ookInteresseUitBody } from '@/lib/ookInteresse';
 import { createServerClient } from '@/lib/supabase';
 import { enrichLeadAddress, isValidPlace } from '@/lib/pdok';
 import { distributeLead } from '@/lib/distribution';
@@ -30,6 +31,14 @@ const COMMON_KEYS = new Set([
   'meta_leadgen_id', 'leadgen_id', 'lead_id', 'fb_lead_id',
   'bedrijfsnaam', 'company_name',
 ]);
+
+/** Interne vraag bewaren; een fout mag de lead zelf niet tegenhouden. */
+async function bewaarOokInteresse(supabase: ReturnType<typeof createServerClient>, leadId: string, antwoord: string, overschrijf: boolean) {
+  const { error } = await supabase
+    .from('lead_ook_interesse')
+    .upsert({ lead_id: leadId, antwoord }, { onConflict: 'lead_id', ignoreDuplicates: !overschrijf });
+  if (error) console.error('[webhook/leads] ook_interesse niet bewaard', leadId, error.message);
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -80,7 +89,11 @@ export async function POST(request: NextRequest) {
 
     /* Ook een veld dat in Zapier net anders heet telt mee; wat niet past,
        komt (alleen de namen, geen inhoud) in de logs. */
-    const uitWebhook = veldenUitWebhook(body, fieldKeys, COMMON_KEYS);
+    /* "Ook interesse in andere producten?" is alleen voor ons: apart bewaren
+       (lead_ook_interesse) en nooit als brancheveld, want die gaan naar de klant. */
+    const ookInteresse = ookInteresseUitBody(body);
+    const zonderIntern = Object.fromEntries(Object.entries(body).filter(([k]) => !veldSleutel(k).startsWith(OOK_INTERESSE_SLEUTEL)));
+    const uitWebhook = veldenUitWebhook(zonderIntern, fieldKeys, COMMON_KEYS);
     const customFields: Record<string, string> = uitWebhook.velden;
     if (uitWebhook.leeg.length > 0 || uitWebhook.onbekend.length > 0) {
       console.warn('[webhook/leads] velden niet overgenomen', JSON.stringify({ branch: branchSlug, sleutel: keyRecord.label ?? null, leeg: uitWebhook.leeg, onbekend: uitWebhook.onbekend.slice(0, 30) }));
@@ -237,6 +250,7 @@ export async function POST(request: NextRequest) {
         .limit(1);
       if (existing && existing.length > 0) {
         const dup = existing[0];
+        if (ookInteresse) await bewaarOokInteresse(supabase, dup.id, ookInteresse, false);
         if (dup.lat && dup.lng) {
           try {
             await distributeLead({ id: dup.id, branch: dup.branch, lat: dup.lat, lng: dup.lng });
@@ -274,6 +288,8 @@ export async function POST(request: NextRequest) {
       console.error('Webhook lead insert error:', error);
       return NextResponse.json({ error: 'Lead opslaan mislukt' }, { status: 500 });
     }
+
+    if (ookInteresse) await bewaarOokInteresse(supabase, data.id, ookInteresse, true);
 
     await supabase
       .from('webhook_keys')

@@ -13,6 +13,7 @@ const MENU_ACCESS: Record<string, AdminRole[]> = {
   '/admin':             ['superadmin', 'admin', 'accountmanager'],
   '/admin/leads':       ['superadmin', 'admin', 'accountmanager'],
   '/admin/reclamaties': ['superadmin', 'admin', 'accountmanager'],
+  '/admin/ook-interesse': ['superadmin', 'admin'],
   '/admin/verdeling':   ['superadmin'],
   '/admin/import':      ['superadmin'],
   '/admin/customers':   ['superadmin', 'admin', 'accountmanager'],
