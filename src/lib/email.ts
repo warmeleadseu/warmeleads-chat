@@ -319,8 +319,7 @@ export async function sendLeadNotification(
       row('Postcode', lead.postcode || '') +
       row('Huisnummer', lead.huisnummer || '') +
       row('Plaats', lead.plaatsnaam || '') +
-      row('Provincie', lead.provincie || '') +
-      row('Datum', lead.wervingsdatum || ''),
+      row('Provincie', lead.provincie || ''),
       'Leadgegevens',
     )}
     ${lead.notities ? `<div style="margin:16px 0;padding:14px 18px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;font-size:14px;color:#92400e"><strong style="color:#b45309">Notities:</strong> ${lead.notities}</div>` : ''}
