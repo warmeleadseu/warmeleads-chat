@@ -58,8 +58,10 @@ const ASSIGNMENT_PAGE_SIZE = 1000;
  */
 const DISTRIBUTE_CRON_LEAD_LIMIT = 1500;
 
-/** PostgREST veilige chunk voor .in('lead_id', …) */
-const LEAD_ID_IN_CHUNK = 400;
+/** PostgREST veilige chunk voor .in('lead_id', …). 400 uuids gaf "fetch failed" (URL te
+ *  lang, getest 18 dec 2026: 300 gaat nog goed); daardoor faalde elke inhaalslag
+ *  met meer dan ~300 kandidaat-leads stil. */
+const LEAD_ID_IN_CHUNK = 200;
 
 /** Max leads uit DB voor één backfill-scan (voorkomt gigantische arrays op Nano). */
 const BACKFILL_LEAD_SCAN_LIMIT = 2000;
