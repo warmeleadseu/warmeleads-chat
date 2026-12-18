@@ -183,6 +183,34 @@ interface Batch {
   batch_product?: 'leads' | 'appointments';
   batch_kind?: string | null;
   delivery_model?: string | null;
+  /** Levering volgens een vaste planning (alleen door WarmeLeads in te stellen). */
+  planning?: { actief: true; dicht: boolean; volgende_wissel: string | null } | null;
+}
+
+function planningMoment(iso: string): string {
+  const d = new Date(iso);
+  const dag = d.toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'long', day: 'numeric', month: 'long' });
+  const tijd = d.toLocaleTimeString('nl-NL', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' });
+  return `${dag} om ${tijd}`;
+}
+
+/** Melding bij een batch die volgens een vaste planning levert. */
+function PlanningMelding({ planning }: { planning: Batch['planning'] }) {
+  if (!planning) return null;
+  return (
+    <div className={`mt-2 rounded-lg border px-3 py-2 text-xs ${planning.dicht ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+      <p className="font-semibold">Levering volgens planning</p>
+      <p>
+        {planning.dicht
+          ? (planning.volgende_wissel
+              ? `Je batch staat volgens de afgesproken planning even stil. De levering hervat op ${planningMoment(planning.volgende_wissel)}.`
+              : 'Je batch staat volgens de afgesproken planning even stil en hervat binnenkort.')
+          : (planning.volgende_wissel
+              ? `Je leads komen binnen volgens de afgesproken planning. Volgende pauze: ${planningMoment(planning.volgende_wissel)}.`
+              : 'Je leads komen binnen volgens de afgesproken planning.')}
+      </p>
+    </div>
+  );
 }
 
 function StatsSkeleton() {
@@ -3353,6 +3381,7 @@ function BatchConversionCard({
               style={{ width: `${progressPct}%` }}
             />
           </div>
+          <PlanningMelding planning={progressBatch.planning} />
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -3525,6 +3554,7 @@ function OverviewDetailPanel({
                   <p className="text-xs text-slate-500">
                     {Number(progressBatch.leads_per_day || 0) > 0 ? `Max ${Number(progressBatch.leads_per_day)} per dag` : 'Geen daglimiet'}
                   </p>
+                  <PlanningMelding planning={progressBatch.planning} />
                 </>
               ) : !showDemoPortal && unpaidBatches.length === 0 ? (
                 <div>

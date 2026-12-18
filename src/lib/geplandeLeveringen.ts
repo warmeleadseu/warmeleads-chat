@@ -5,6 +5,7 @@ import { effectiveMaxAssignments, recentDistinctCustomerIds } from './assignment
 import { laadInterneKlantIds, zonderInterneKlanten } from './interneKlanten';
 import { MIRROR_ASSIGNMENT_SOURCE } from './masterPortalMirror';
 import { sendLeadNotification } from './email';
+import { openingVanBatch } from './batchPlanningServer';
 import { sendNewLeadPush } from './pushNotification';
 import { inhaalslagWeigering } from './verdeelGrenzen';
 import { vroegsteMoment } from './inhaalslagPlanning';
@@ -219,10 +220,22 @@ async function leverEenRij(supabase: SupabaseClient, rij: Rij, campagneRegels: C
   if (rij.batch_id) {
     const { data: batch } = await supabase
       .from('customer_batches')
-      .select('delivery_model, batch_kind, batch_size, leads_delivered, status, leads_per_day, leads_per_week, dagdosering')
+      .select('delivery_model, batch_kind, batch_size, leads_delivered, status, gepauzeerd_reden, leads_per_day, leads_per_week, dagdosering')
       .eq('id', rij.batch_id)
       .maybeSingle();
 
+    /* Volgens planning dicht: niet weggooien maar doorschuiven naar de
+       opening (een paar minuten erna, dan staat de batch weer open). */
+    if (batch && batch.status === 'paused' && (batch as { gepauzeerd_reden?: string | null }).gepauzeerd_reden === 'planning') {
+      const opening = await openingVanBatch(supabase, rij.batch_id);
+      if (opening) {
+        const later = new Date(Math.max(opening.getTime(), Date.now()) + (3 + Math.floor(Math.random() * 15)) * 60_000);
+        await supabase.from('geplande_leadleveringen')
+          .update({ gepland_voor: later.toISOString(), laatste_reden: 'uitgesteld: batch volgens planning dicht' })
+          .eq('id', rij.id);
+        return 'uitgesteld';
+      }
+    }
     if (batch && batch.status !== 'active') {
       await markeer('overgeslagen', `batch is niet meer actief (${batch.status})`);
       return 'overgeslagen';

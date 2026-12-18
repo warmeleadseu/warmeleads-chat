@@ -3,6 +3,7 @@ import { verifyCustomer, portalUnauthorized } from '@/lib/portalAuth';
 import { createServerClient } from '@/lib/supabase';
 import { hasPermission, forbidden, PERMISSIONS } from '@/lib/portalPermissions';
 import { isCappedDeliveryModel } from '@/lib/batchDeliveryModel';
+import { portaalPlanningen } from '@/lib/batchPlanningServer';
 
 export async function GET(request: NextRequest) {
   const session = await verifyCustomer(request);
@@ -85,7 +86,10 @@ export async function GET(request: NextRequest) {
   const sevenDaysAgo = new Date(now);
   sevenDaysAgo.setDate(now.getDate() - 7);
 
-  const activeBatches = allBatches.filter(b => b.status === 'active');
+  /* Een batch die volgens zijn leverschema even dicht is, blijft voor de klant
+     gewoon een lopende batch, met de melding wanneer de levering hervat. */
+  const activeBatches = allBatches.filter(b => b.status === 'active' || (b.status === 'paused' && b.gepauzeerd_reden === 'planning'));
+  const planningPerBatch = await portaalPlanningen(supabase, activeBatches).catch(() => new Map());
   const pendingPaymentBatches = allBatches.filter(b => b.status === 'pending_payment');
   const completedBatches = allBatches.filter(b => b.status === 'completed');
 
@@ -146,6 +150,7 @@ export async function GET(request: NextRequest) {
       avg_leads_per_day: Math.round(avg_leads_per_day * 10) / 10,
       estimated_completion,
       this_week_count: thisWeekAssignments.length,
+      planning: planningPerBatch.get(batch.id) ?? null,
     };
   });
 

@@ -5,6 +5,7 @@ import ExterneFactuurKeuze, { beginStand, naarVelden, type ExterneFactuurStand }
 import BatchWinstBlok from '@/components/admin/BatchWinstBlok';
 import BatchHerkomstBlok from '@/components/admin/BatchHerkomstBlok';
 import BetaalOpvolging from '@/components/admin/BetaalOpvolging';
+import BatchPlanningBlok from '@/components/admin/BatchPlanningBlok';
 import { type DirectStand } from '@/lib/directLeveren';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -87,8 +88,12 @@ import {
 } from './batchFormulier';
 
 function DoorloopChip({ b, klein }: { b: Pick<Batch, 'op_factuur' | 'gepauzeerd_reden' | 'is_paid'>; klein?: boolean }) {
-  if (!b.op_factuur) return null;
   const maat = klein ? 'text-[10px]' : 'text-[11px]';
+  /* Volgens leverschema dicht (zie het blok Planning in het batchdetail). */
+  if (b.gepauzeerd_reden === 'planning') {
+    return <span className={`rounded-full bg-sky-100 px-2 py-0.5 ${maat} font-medium text-sky-700`} title="Gepauzeerd door de planning; gaat vanzelf weer open">Planning</span>;
+  }
+  if (!b.op_factuur) return null;
   if (b.gepauzeerd_reden === 'onbetaald') {
     return <span className={`rounded-full bg-red-100 px-2 py-0.5 ${maat} font-medium text-red-700`} title="Gepauzeerd: doorloopfactuur na 7 dagen niet betaald">Onbetaald</span>;
   }
@@ -1446,6 +1451,11 @@ function BatchDetailPanel({ batchId, branches, onClose, onEdit, onListRefresh }:
                     )}
                   </div>
                 </div>
+
+                {/* Leverschema (alleen superadmin en admin, gewone leadbatches) */}
+                {(currentUser.role === 'superadmin' || currentUser.role === 'admin') && isPipelineBatchKind(batch.batch_kind) && (
+                  <BatchPlanningBlok batchId={batch.id} onGewijzigd={() => { void reloadDetailBatch(); onListRefresh?.(); }} />
+                )}
 
                 {/* Winst (alleen superadmin) */}
                 {currentUser.role === 'superadmin' && <BatchWinstBlok batchId={batch.id} />}

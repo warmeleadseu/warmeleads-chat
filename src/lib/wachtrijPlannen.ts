@@ -15,7 +15,7 @@ export type WachtrijRij = {
   customer_id: string;
   batch_id: string | null;
   gepland_voor: string;
-  soort: 'inhaalslag' | 'spreiding';
+  soort: 'inhaalslag' | 'spreiding' | 'planning';
   reden: string;
   aangemaakt_door: string;
   negeer_geo: boolean;

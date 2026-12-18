@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logAudit } from './audit';
+import { kopieerPlanning } from './batchPlanningServer';
 import { accountmanagerOntvanger } from './accountmanagerOntvanger';
 import { kopieerBatchGebied } from './batchTargetInsert';
 import { zonderBotsingen } from './campagneExclusiviteit';
@@ -336,6 +337,9 @@ export async function startDoorloop(
       <p style="margin:0">Batch <strong>${nieuwId}</strong> van ${k.name} is doorgelopen van ${b.id}, maar het eigen doelgebied kon niet worden overgenomen. Hij gebruikt nu het gebied van de klantkaart.</p>`),
       { type: 'doorloop_fout', metadata: { batch_id: nieuwId, error_type: 'batch_targets_copy_failed' } }).catch(() => {});
   }
+
+  /* Het leverschema gaat mee (zonder tabel, migratie 214, gewoon niets). */
+  await kopieerPlanning(supabase, b.id, nieuwId).catch(e => console.error('[doorlopen] planning overnemen mislukt', e));
 
   /* Factuur met 7 dagen termijn, en onze eigen mail met de betaallink. */
   let factuurnummer: string | null = null;

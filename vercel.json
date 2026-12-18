@@ -65,6 +65,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/batch-planning",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/geplande-leveringen",
       "schedule": "* * * * *"
     },

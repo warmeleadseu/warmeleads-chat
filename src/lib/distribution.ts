@@ -25,6 +25,7 @@ import { inhaalslagWeigering, kiesDerdeKlantLeads, leadPastInBatchVenster } from
 import { INHAALSLAG_VENSTER_UREN, planInhaalslag, planInhaalslagSpoed, vroegsteMoment } from './inhaalslagPlanning';
 import { isVers, kiesLevering, kiesMoment } from './leverSpreiding';
 import { zetInWachtrij } from './wachtrijPlannen';
+import { bewaarVoorGeslotenBatch } from './batchPlanningServer';
 import { wachttijdUren } from './wachttijdKlanten';
 import { laadInterneKlantIds, zonderInterneKlanten } from './interneKlanten';
 import { teLangGewacht, toegestaanTotNu } from './dagDosering';
@@ -578,6 +579,21 @@ export async function distributeLead(
       .eq('status', 'gepland')
       .limit(1);
     if ((inWachtrij?.length ?? 0) > 0) return result;
+  }
+
+  /* Verse lead uit de campagne van een batch die volgens planning dicht is
+     (de campagne hoort dan uit te staan, maar er kan er nog één doorkomen).
+     Gaat die batch binnen 48 uur open, dan bewaren voor die batch; anders
+     gewoon verdelen (andere klant of Restleads). */
+  if (eersteKlant && externeAssignments.length === 0) {
+    try {
+      if (await bewaarVoorGeslotenBatch(supabase, fullLead as { id: string; meta_campaign_id?: string | null })) {
+        ctx?.ronde?.geplandeLeadIds.add(lead.id);
+        return result;
+      }
+    } catch (err) {
+      console.error('[distribution] planning: bewaren mislukt, gewoon verdelen', { leadId: lead.id, err: err instanceof Error ? err.message : err });
+    }
   }
 
   let activeBatches = ctx?.activeBatchesByBranch?.get(lead.branch);
