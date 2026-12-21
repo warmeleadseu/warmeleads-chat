@@ -25,6 +25,11 @@ export type RompslompFactuurAfspraak = {
   product: string;
   vat_type_id?: number;
   template_id?: number;
+  /**
+   * true = niet als concept, maar meteen definitief en door Rompslomp gemaild
+   * naar de contactpersoon (Don, 21 dec 2026, eerst voor Domogo). Standaard uit.
+   */
+  automatisch_versturen?: boolean;
 };
 
 export type WeekoverzichtAfspraak = {
@@ -83,6 +88,7 @@ function leesRompslompFactuurAfspraak(raw: unknown): RompslompFactuurAfspraak | 
   const uit: RompslompFactuurAfspraak = { company_id, contact_id, prijs_per_lead: prijs, product };
   const vat = geheel(r.vat_type_id); if (vat) uit.vat_type_id = vat;
   const tpl = geheel(r.template_id); if (tpl) uit.template_id = tpl;
+  if (r.automatisch_versturen === true) uit.automatisch_versturen = true;
   return uit;
 }
 
@@ -93,9 +99,11 @@ export function vensterKort(v: Venster): string {
 }
 
 /**
- * De conceptfactuur voor Rompslomp. Zonder _publish: Rompslomp maakt er een
- * concept van, Don controleert en verstuurt hem zelf. api_reference is per
- * administratie uniek, zodat dezelfde week nooit twee keer een concept krijgt.
+ * De weekfactuur voor Rompslomp. Zonder _publish: Rompslomp maakt er een
+ * concept van, Don controleert en verstuurt hem zelf. Bij automatisch_versturen
+ * voegt maakEnVerstuurRompslompFactuur _publish toe (route weekoverzicht-klant).
+ * api_reference is per administratie uniek, zodat dezelfde week nooit twee
+ * keer een factuur krijgt.
  */
 export function bouwConceptFactuur(
   klantNaam: string,

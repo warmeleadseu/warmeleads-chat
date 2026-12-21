@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { afspraakVenster, bouwConceptFactuur, bouwWeekoverzichtMail, leesWeekoverzichtAfspraken, telPerProvincie, vensterKort, vensterLabel, weekVenster } from '../weekoverzichtKlant';
-import { maakRompslompConcept } from '../rompslompConcept';
+import { maakEnVerstuurRompslompFactuur, maakRompslompConcept } from '../rompslompConcept';
 
 const KLANT = '47517cc8-6635-4581-9c94-ff9e9edc77c9';
 const BATCH = 'bdfa52cc-36aa-4ef6-9684-8aa007c8db92';
@@ -104,6 +104,26 @@ describe('weekoverzicht klant', () => {
     expect(verstuurd).not.toContain('sends_copy');
     const fout = (async () => new Response(JSON.stringify({ error: { message: 'Factuur is invalid' } }), { status: 422 })) as unknown as typeof fetch;
     expect(await maakRompslompConcept('t', 1, { sales_invoice: {} }, fout)).toEqual({ ok: false, status: 422, reden: 'Factuur is invalid' });
+  });
+
+  it('automatisch versturen staat alleen aan als de afspraak het uitdrukkelijk zegt', () => {
+    const basis = { customer_id: KLANT, ontvangers: ['a@b.nl'], batch_ids: [BATCH] };
+    const r = { company_id: 99334194, contact_id: 1574506444, prijs_per_lead: 25, product: 'Thuisbatterijleads' };
+    const lees = (extra: Record<string, unknown>) => leesWeekoverzichtAfspraken(JSON.stringify([{ ...basis, rompslomp: { ...r, ...extra } }]))[0].rompslomp;
+    expect(lees({ automatisch_versturen: true })?.automatisch_versturen).toBe(true);
+    expect(lees({ automatisch_versturen: 'ja' })?.automatisch_versturen).toBeUndefined();
+    expect(lees({})?.automatisch_versturen).toBeUndefined();
+  });
+
+  it('versturen: publiceert en laat Rompslomp mailen, geeft het factuurnummer terug', async () => {
+    let verstuurd = '';
+    const nep = (async (_url: string, init?: RequestInit) => {
+      verstuurd = String(init?.body);
+      return new Response(JSON.stringify({ sales_invoice: { id: 43, status: 'published', invoice_number: '2026120150' } }), { status: 201 });
+    }) as unknown as typeof fetch;
+    const u = await maakEnVerstuurRompslompFactuur('t', 1, { sales_invoice: { contact_id: 2 } }, nep);
+    expect(u).toEqual({ ok: true, id: 43, factuurnummer: '2026120150' });
+    expect(JSON.parse(verstuurd)).toEqual({ sales_invoice: { contact_id: 2, _publish: true, sends_copy_by_email_on_publish: true } });
   });
 
   it('eerste overzicht: eerdere weken overslaan, vanaf de eerste lead tellen', () => {

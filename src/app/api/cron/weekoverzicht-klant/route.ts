@@ -4,7 +4,7 @@ import { createServerClient } from '@/lib/supabase';
 import { layout, sendEmail } from '@/lib/email';
 import { WEEKOVERZICHT_MAIL_TYPE, bouwConceptFactuur, stelWeekoverzichtenSamen, vensterKort, weekVenster, type KlaarOverzicht, type Venster } from '@/lib/weekoverzichtKlant';
 import { haalRompslompToken } from '@/lib/rompslompToken';
-import { maakRompslompConcept } from '@/lib/rompslompConcept';
+import { maakEnVerstuurRompslompFactuur, maakRompslompConcept } from '@/lib/rompslompConcept';
 import { logAudit } from '@/lib/audit';
 import { alarmeerSuperadmins, escHtml } from '@/lib/superadminAlarm';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -13,8 +13,9 @@ import { WEEKWINST_MAIL_TYPE, WEEKWINST_ONTVANGER, bouwWeekWinstMail, laadWeekWi
 const CONCEPT_ACTIE = 'rompslomp_conceptfactuur';
 
 /**
- * Na het overzicht: een conceptfactuur in Rompslomp (aantal leads × prijs),
- * als de afspraak dat vraagt. Hooguit één per klant per week: het auditlog
+ * Na het overzicht: een factuur in Rompslomp (aantal leads × prijs), als de
+ * afspraak dat vraagt. Standaard een concept; met automatisch_versturen meteen
+ * definitief en gemaild, plus een melding aan info@warmeleads.eu. Hooguit één per klant per week: het auditlog
  * houdt bij welke week al een concept kreeg. Mislukt het, dan krijgen de
  * superadmins een melding; factureren kan dan altijd nog met de hand.
  */
@@ -31,10 +32,14 @@ async function maakConcept(supabase: SupabaseClient, o: KlaarOverzicht, v: Venst
     .limit(1);
   if ((al?.length ?? 0) > 0) return 'al gemaakt';
 
+  const versturen = r.automatisch_versturen === true;
   const { token } = await haalRompslompToken(supabase);
-  const uitkomst = token
-    ? await maakRompslompConcept(token, r.company_id, bouwConceptFactuur(o.klant.name, r, o.afspraak.customer_id, o.venster, o.totaal))
-    : { ok: false as const, reden: 'Er is geen Rompslomp-token ingesteld' };
+  const body = bouwConceptFactuur(o.klant.name, r, o.afspraak.customer_id, o.venster, o.totaal);
+  const uitkomst = !token
+    ? { ok: false as const, reden: 'Er is geen Rompslomp-token ingesteld' }
+    : versturen
+      ? await maakEnVerstuurRompslompFactuur(token, r.company_id, body)
+      : await maakRompslompConcept(token, r.company_id, body);
 
   if (uitkomst.ok) {
     await logAudit({
@@ -42,15 +47,28 @@ async function maakConcept(supabase: SupabaseClient, o: KlaarOverzicht, v: Venst
       action: CONCEPT_ACTIE,
       entityType: 'customer',
       entityId: o.afspraak.customer_id,
-      details: { van: v.van, tot: v.tot, aantal: o.totaal, prijs_per_lead: r.prijs_per_lead, rompslomp_id: uitkomst.id },
+      details: {
+        van: v.van, tot: v.tot, aantal: o.totaal, prijs_per_lead: r.prijs_per_lead, rompslomp_id: uitkomst.id,
+        verstuurd: versturen, factuurnummer: uitkomst.factuurnummer ?? null,
+      },
     });
-    return `concept ${uitkomst.id}`;
+    if (!versturen) return `concept ${uitkomst.id}`;
+    /* Don wil weten dat hij weg is, zonder er iets voor te hoeven doen. */
+    const excl = (o.totaal * r.prijs_per_lead).toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' });
+    const onderwerp = `Weekfactuur ${o.klant.name} verstuurd${uitkomst.factuurnummer ? ` (${uitkomst.factuurnummer})` : ''}`;
+    await sendEmail(WEEKWINST_ONTVANGER, onderwerp, layout(onderwerp, `
+      <p style="font-size:14px;color:#334155;line-height:1.6">De weekfactuur voor ${escHtml(o.klant.name)} is definitief gemaakt in Rompslomp en naar de contactpersoon gemaild.</p>
+      <p style="font-size:14px;color:#334155;line-height:1.6">${o.totaal} leads × ${escHtml(r.prijs_per_lead.toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' }))} = <strong>${escHtml(excl)}</strong> excl. btw (${escHtml(vensterKort(o.venster))}).</p>`), {
+      type: 'weekfactuur_verstuurd',
+      metadata: { customer_id: o.afspraak.customer_id, van: v.van, rompslomp_id: uitkomst.id },
+    }).catch(e => console.error('[cron/weekoverzicht-klant] melding factuur', e));
+    return `verstuurd ${uitkomst.factuurnummer ?? uitkomst.id}`;
   }
   await alarmeerSuperadmins(
     supabase,
     'rompslomp_concept_fout',
-    `Conceptfactuur ${o.klant.name} niet aangemaakt`,
-    `<p style="font-size:14px;color:#334155;line-height:1.6">De weekfactuur voor ${escHtml(o.klant.name)} (${o.totaal} leads, ${vensterKort(o.venster)}) kon niet als concept in Rompslomp worden gezet. Maak hem met de hand aan.</p>
+    versturen ? `Weekfactuur ${o.klant.name} niet verstuurd` : `Conceptfactuur ${o.klant.name} niet aangemaakt`,
+    `<p style="font-size:14px;color:#334155;line-height:1.6">De weekfactuur voor ${escHtml(o.klant.name)} (${o.totaal} leads, ${vensterKort(o.venster)}) kon niet ${versturen ? 'in Rompslomp worden gemaakt en verstuurd' : 'als concept in Rompslomp worden gezet'}. Maak hem met de hand aan.</p>
      <p style="font-size:13px;color:#475569">Melding: ${escHtml(uitkomst.reden)}</p>`,
     { customer_id: o.afspraak.customer_id, van: v.van, fout: uitkomst.reden },
   ).catch(e => console.error('[cron/weekoverzicht-klant] alarm mislukt', e));
@@ -99,6 +117,7 @@ export async function GET(request: NextRequest) {
       venster,
       overzichten: overzichten.map(o => ({
         klant: o.klant.name, ontvangers: o.afspraak.ontvangers, totaal: o.totaal, perProvincie: o.perProvincie, onderwerp: o.onderwerp,
+        automatisch_versturen: o.afspraak.rompslomp?.automatisch_versturen === true,
         conceptfactuur: o.afspraak.rompslomp && o.totaal > 0 ? bouwConceptFactuur(o.klant.name, o.afspraak.rompslomp, o.afspraak.customer_id, o.venster, o.totaal) : null,
       })),
     });
