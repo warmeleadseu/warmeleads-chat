@@ -32,6 +32,7 @@ import {
 import { deliveryModelForNewBatch, isCappedDeliveryModel } from '@/lib/batchDeliveryModel';
 import { insertBatchTargets, type BatchTargetInsertInput } from '@/lib/batchTargetInsert';
 import { logAudit } from '@/lib/audit';
+import { portaalPlanningen } from '@/lib/batchPlanningServer';
 import { migratie208Ontbreekt } from '@/lib/leadbevestigingServer';
 import { leesBestedingCampagneNaam, leesStopBijBesteding, leesStopNaLeads, vervolgbatchFout, voerKillswitchUit, werkBestedingBij } from '@/lib/onderzoekKillswitch';
 
@@ -82,7 +83,24 @@ export async function GET(request: NextRequest) {
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json(data);
+  /* Leverschema per batch, zodat de lijst in één oogopslag laat zien welke
+     batches volgens een planning lopen (en of die ze nu dicht heeft). Lukt
+     dat niet, dan gewoon de lijst zonder. */
+  const rijen = (data ?? []) as unknown as { id: string; status?: string | null; gepauzeerd_reden?: string | null }[];
+  try {
+    const lopend = rijen.filter(b => b.status !== 'completed' && b.status !== 'expired' && b.status !== 'cancelled');
+    const planningen = await portaalPlanningen(supabase, lopend);
+    if (planningen.size > 0) {
+      return NextResponse.json(rijen.map(b => {
+        const p = planningen.get(b.id);
+        return p ? { ...b, planning: { dicht: p.dicht, volgende_wissel: p.volgende_wissel } } : b;
+      }));
+    }
+  } catch (e) {
+    console.error('[admin/batches] planningen laden mislukt', e);
+  }
+
+  return NextResponse.json(rijen);
 }
 
 export async function POST(request: NextRequest) {

@@ -87,12 +87,38 @@ import {
   FilterEditor,
 } from './batchFormulier';
 
+function wisselTekst(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Batch loopt volgens een leverschema (zie het blok Planning in het batchdetail): dicht door de planning, of open. */
+function PlanningChip({ b, klein }: { b: Pick<Batch, 'gepauzeerd_reden' | 'planning'>; klein?: boolean }) {
+  const maat = klein ? 'text-[10px]' : 'text-[11px]';
+  const p = b.planning;
+  const dicht = p ? p.dicht : b.gepauzeerd_reden === 'planning';
+  if (!p && !dicht) return null;
+  const wissel = wisselTekst(p?.volgende_wissel ?? null);
+  if (dicht) {
+    return (
+      <span className={`w-fit whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 ${maat} font-medium text-sky-700`}
+        title={wissel ? `Gepauzeerd door de planning; gaat vanzelf weer open op ${wissel}` : 'Gepauzeerd door de planning; gaat vanzelf weer open'}>
+        🕒 Planning · dicht
+      </span>
+    );
+  }
+  return (
+    <span className={`w-fit whitespace-nowrap rounded-full border border-sky-200 bg-white px-2 py-0.5 ${maat} font-medium text-sky-700`}
+      title={wissel ? `Levert volgens een planning; volgende pauze op ${wissel}` : 'Levert volgens een planning'}>
+      🕒 Planning
+    </span>
+  );
+}
+
 function DoorloopChip({ b, klein }: { b: Pick<Batch, 'op_factuur' | 'gepauzeerd_reden' | 'is_paid'>; klein?: boolean }) {
   const maat = klein ? 'text-[10px]' : 'text-[11px]';
-  /* Volgens leverschema dicht (zie het blok Planning in het batchdetail). */
-  if (b.gepauzeerd_reden === 'planning') {
-    return <span className={`rounded-full bg-sky-100 px-2 py-0.5 ${maat} font-medium text-sky-700`} title="Gepauzeerd door de planning; gaat vanzelf weer open">Planning</span>;
-  }
   if (!b.op_factuur) return null;
   if (b.gepauzeerd_reden === 'onbetaald') {
     return <span className={`rounded-full bg-red-100 px-2 py-0.5 ${maat} font-medium text-red-700`} title="Gepauzeerd: doorloopfactuur na 7 dagen niet betaald">Onbetaald</span>;
@@ -439,6 +465,7 @@ export default function BatchesPage() {
                       <td className="px-4 py-3">
                         <div className="flex flex-col gap-1">
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_COLORS[b.status] || 'bg-slate-100 text-slate-600'}`}>{STATUS_LABELS[b.status] || b.status}</span>
+                          <PlanningChip b={b} />
                           <DoorloopChip b={b} />
                           {isBulkLeadsBatch(b) && (
                             <span className="w-fit rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">Bulk</span>
@@ -547,6 +574,7 @@ export default function BatchesPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${c.light} ${c.text}`}>{br.name}</span>
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_COLORS[b.status] || 'bg-slate-100 text-slate-600'}`}>{STATUS_LABELS[b.status] || b.status}</span>
+                        <PlanningChip b={b} klein />
                         <DoorloopChip b={b} klein />
                         {isBulkLeadsBatch(b) && (
                           <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">Bulk</span>
@@ -1143,6 +1171,7 @@ function BatchDetailPanel({ batchId, branches, onClose, onEdit, onListRefresh }:
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${c.light} ${c.text}`}>{br.name}</span>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_COLORS[batch.status] || 'bg-slate-100 text-slate-600'}`}>{STATUS_LABELS[batch.status] || batch.status}</span>
+                  <PlanningChip b={batch} />
                   <DoorloopChip b={batch} />
                   {isBulkLeadsBatch(batch) && (
                     <span className="rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-800">Bulk CRM</span>

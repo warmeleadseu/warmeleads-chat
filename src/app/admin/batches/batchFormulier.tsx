@@ -94,6 +94,8 @@ export interface Batch {
   /** Doorlopend op factuur: levert al voor de betaling. */
   op_factuur?: boolean | null;
   gepauzeerd_reden?: string | null;
+  /** Alleen in de lijst: batch loopt volgens een leverschema (en staat daar nu dicht of open). */
+  planning?: { dicht: boolean; volgende_wissel: string | null } | null;
   price_per_lead: number | null; total_price: number | null;
   leads_per_week: number | null; leads_per_day: number | null;
   /** Dagmaximum gelijkmatig over 08:00-16:00 (standaard aan). */
